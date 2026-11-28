@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, LangId } from "../types";
+import { Movimiento } from "../anim/Animacion";
 import { SOON } from "../library/grupos";
 import { relacionadosDe } from "../library/mapa";
 import { temasVisibles } from "../library/unlock";
@@ -26,11 +27,12 @@ interface Props {
 }
 
 export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
+  const anim = useContext(Movimiento);
   // los frameworks solo aparecen (también en la búsqueda) una vez ganados
   const TOPICS = useMemo(() => temasVisibles(state), [state]);
   const totalEntries = TOPICS.reduce((n, t) => n + t.entradas, 0);
   // el tema y la pestaña vienen del hash si es un tema visible (#/biblioteca/git/clase)
-  // y la sección de la clase, si viene (#/biblioteca/git/clase/3); ClaseView revisa que exista
+  // y la sección de la clase, si viene (#/biblioteca/git/clase/3)
   const fromHash = (): { sel: Selection; clase: boolean; seccion?: number } | null => {
     const { view, rest: [id, tab, n] } = readHash();
     if (view !== "library") return null;
@@ -38,7 +40,10 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
     if (id === "proximamente") return { sel: { kind: "soon" }, clase: false };
     const t = TOPICS.find((x) => x.id === id);
     const clase = tab === "clase" && !!t?.clase;
-    return t ? { sel: { kind: "topic", id: t.id }, clase, seccion: clase && /^\d{1,3}$/.test(n ?? "") ? Number(n) : undefined } : null;
+    const maxSec = t?.secciones ?? 200;
+    const num = /^\d{1,3}$/.test(n ?? "") ? Number(n) : undefined;
+    const seccion = clase && num && num >= 1 && num <= maxSec ? num : undefined;
+    return t ? { sel: { kind: "topic", id: t.id }, clase, seccion } : null;
   };
   const [sel, setSel] = useState<Selection>(() => fromHash()?.sel ?? { kind: "home" });
   const [claseOpen, setClaseOpen] = useState(() => fromHash()?.clase ?? false);
@@ -101,9 +106,12 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
       : sel.kind === "soon"
         ? viewHash("library", "proximamente")
         : viewHash("library", sel.id, ...(claseOpen ? ["clase"] : []));
-    // la clase ya anota su sección (…/clase/3): no se pisa
-    if (!(sel.kind === "topic" && claseOpen && location.hash.startsWith(h + "/"))) writeHash(h);
-  }, [sel, claseOpen]);
+    // si ya trae una sección válida (/clase/3) se respeta; si la sección quedó fuera de rango se normaliza
+    const maxSec = sel.kind === "topic" ? TOPICS.find((t) => t.id === sel.id)?.secciones ?? 200 : 0;
+    const m = sel.kind === "topic" && claseOpen ? new RegExp(`^${h}/(\\d+)$`).exec(location.hash) : null;
+    const secValida = !!m && Number(m[1]) >= 1 && Number(m[1]) <= maxSec;
+    if (!secValida) writeHash(h, !!m);
+  }, [sel, claseOpen, TOPICS]);
   useEffect(() => {
     const onHash = () => {
       const h = fromHash();
@@ -140,13 +148,13 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
   useEffect(() => {
     if (!flash) return;
     const el = document.getElementById(flash);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.scrollIntoView({ block: "center", behavior: anim ? "smooth" : "auto" });
     const t = setTimeout(() => setFlash(null), 1800);
     return () => clearTimeout(t);
-  }, [flash]);
+  }, [flash, anim]);
 
   const openTopic = (id: string, openClase = false) => {
-    contentRef.current?.scrollIntoView({ block: "start", behavior: openClase ? "auto" : "smooth" });
+    contentRef.current?.scrollIntoView({ block: "start", behavior: !openClase && anim ? "smooth" : "auto" });
     setSel({ kind: "topic", id });
     setLevel("all");
     setCat("");

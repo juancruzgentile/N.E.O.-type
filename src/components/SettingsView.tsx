@@ -6,6 +6,9 @@ import { DEFAULT_SETTINGS, parseBackup, profileKey, today } from "../store";
 import { AvatarPicker } from "./Avatar";
 import { KeyCalibration } from "./KeyCalibration";
 import { MAX_IMPORT_BYTES } from "../sanitize";
+import { guardarBibliotecaOffline } from "../web";
+
+const BACKUP_KEY = "neontype:v1:pre-import";
 
 type Update = (fn: (s: AppState) => AppState) => void;
 
@@ -32,6 +35,10 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
     update((st) => ({ ...st, settings: { ...st.settings, [k]: v } }));
   const fileRef = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [offlineMsg, setOfflineMsg] = useState("");
+  const [hasLocalBackup, setHasLocalBackup] = useState(() => {
+    try { return !!localStorage.getItem(BACKUP_KEY); } catch { return false; }
+  });
   const [calibrating, setCalibrating] = useState(false);
   const layout = layoutFor(s);
   const learned = Object.keys(s.keymap[s.layout] ?? {});
@@ -67,12 +74,40 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
       setMsg("No se pudo importar: " + (e as Error).message);
       return;
     }
-    if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. Antes se baja una copia de tu progreso actual. ¿Continuar?")) return;
-    // la copia va primero: si no se puede bajar, no se importa
+    if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. Se guarda una copia local de respaldo y se pide la descarga del archivo anterior. ¿Continuar?")) return;
+    // respaldo local verificable + disparo de descarga antes de pisar el estado actual
+    let prevJson = "";
+    let localSaved = false;
+    try {
+      prevJson = exportJson();
+      localStorage.setItem(BACKUP_KEY, prevJson);
+      localSaved = localStorage.getItem(BACKUP_KEY) === prevJson;
+      if (localSaved) setHasLocalBackup(true);
+    } catch {
+      localSaved = false;
+    }
     const copia = `neo-type-progreso-antes-de-importar-${today()}.json`;
     if (!download(copia)) return;
     importJson(json);
-    setMsg(`Progreso importado. Tu progreso anterior quedó en ${copia}.`);
+    setMsg(
+      localSaved
+        ? `Progreso importado. Guardamos tu copia anterior en este navegador y pedimos descargar ${copia}.`
+        : `Progreso importado. Pedimos descargar ${copia} (tu navegador no permitió copia extra local).`,
+    );
+  };
+  const restoreBackup = () => {
+    try {
+      const saved = localStorage.getItem(BACKUP_KEY);
+      if (!saved) {
+        setHasLocalBackup(false);
+        setMsg("No hay copia anterior guardada en este navegador.");
+        return;
+      }
+      importJson(saved);
+      setMsg("Restauramos el progreso anterior guardado antes de importar.");
+    } catch (e) {
+      setMsg("No se pudo restaurar la copia: " + (e as Error).message);
+    }
   };
   const resetLang = () => {
     if (!state.lang) return;
@@ -223,18 +258,33 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
           <div className="seg">
             <button onClick={() => download()}>Exportar progreso</button>
             <button onClick={() => fileRef.current?.click()}>Importar progreso</button>
+            {hasLocalBackup && <button onClick={restoreBackup}>Restaurar copia anterior</button>}
             <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           </div>
           <div className="help">Útil para pasar tu progreso entre computadoras o navegadores.</div>
           {import.meta.env.MODE === "web" && (
-            <div className="help pasar-progreso">
-              <b>¿Venís de NeonType.html?</b> Tu progreso quedó guardado en ese archivo, no acá. Para traerlo:
-              <ol>
-                <li>Abrí NeonType.html, entrá a Ajustes y tocá <b>Exportar progreso</b>.</li>
-                <li>Volvé acá, tocá <b>Importar progreso</b> y elegí ese archivo.</li>
-              </ol>
-              Antes de importar se baja sola una copia de lo que tenés acá, por si querés volver atrás.
-            </div>
+            <>
+              <div className="seg" style={{ marginTop: 10 }}>
+                <button
+                  onClick={async () => {
+                    setOfflineMsg("Guardando todos los temas…");
+                    const ok = await guardarBibliotecaOffline();
+                    setOfflineMsg(ok ? "Toda la Biblioteca quedó guardada para usar sin internet." : "Activá o recargá la web con Service Worker para cachear todos los temas.");
+                  }}
+                >
+                  Guardar toda la Biblioteca sin internet
+                </button>
+              </div>
+              {offlineMsg && <div className="help">{offlineMsg}</div>}
+              <div className="help pasar-progreso">
+                <b>¿Venís de NeonType.html?</b> Tu progreso quedó guardado en ese archivo, no acá. Para traerlo:
+                <ol>
+                  <li>Abrí NeonType.html, entrá a Ajustes y tocá <b>Exportar progreso</b>.</li>
+                  <li>Volvé acá, tocá <b>Importar progreso</b> y elegí ese archivo.</li>
+                </ol>
+                Antes de importar se guarda un respaldo en este navegador y se pide la descarga de una copia.
+              </div>
+            </>
           )}
         </div>
 

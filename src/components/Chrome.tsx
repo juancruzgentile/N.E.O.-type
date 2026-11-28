@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AppState, LangId, View } from "../types";
 import { LANGS, isTrack, stageCount } from "../data/curriculum";
@@ -10,6 +10,7 @@ import {
 import { MusicMini, MusicPlayer } from "./MusicPlayer";
 import { Avatar, AvatarPicker } from "./Avatar";
 import { LangEmblem } from "./LangEmblem";
+import { useModalFocus } from "./useModalFocus";
 
 export function LangBadge({ lang, size = 32 }: { lang: LangId; size?: number }) {
   return <LangEmblem lang={lang} size={size} />;
@@ -19,6 +20,18 @@ export function LangBadge({ lang, size = 32 }: { lang: LangId; size?: number }) 
 export function ProfileModal({ state, update, onClose }: { state: AppState; update: SidebarProps["update"]; onClose: () => void }) {
   const [name, setName] = useState(state.settings.userName);
   const [avatar, setAvatar] = useState(state.settings.avatar);
+  const boxRef = useRef<HTMLFormElement>(null);
+  useModalFocus(boxRef);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
   const save = () => {
     update((s) => ({ ...s, settings: { ...s.settings, userName: name.trim() || s.settings.userName, avatar } }));
     onClose();
@@ -26,7 +39,15 @@ export function ProfileModal({ state, update, onClose }: { state: AppState; upda
   // portal: la barra lateral recorta sus esquinas (clip-path) y cortaría el modal
   return createPortal(
     <div className="modal-back" onClick={onClose}>
-      <form className="frame glow modal profile-modal" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form
+        ref={boxRef}
+        className="frame glow modal profile-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Editar perfil"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => { e.preventDefault(); save(); }}
+      >
         <div className="kicker">Tu perfil</div>
         <Avatar value={avatar} name={name} size={110} />
         <label className="pm-label" htmlFor="pm-name">Nombre</label>
@@ -87,7 +108,7 @@ export function Header({ state, saved, onToggleMode, onPickLang, onMenu, challen
         )}
       </button>
       <span className="spacer" />
-      <div className="status" title={saved ? "El progreso se guarda en este navegador" : "No se pudo guardar"}>
+      <div className="status" role="status" aria-live="polite" title={saved ? "El progreso se guarda en este navegador" : "No se pudo guardar"}>
         <span className={saved ? "dot" : "dot off"} />
         {saved ? "Progreso guardado" : "Sin guardar"}
       </div>
@@ -106,73 +127,79 @@ interface SidebarProps {
   update: (fn: (s: AppState) => AppState) => void;
 }
 
-const NAV: { id: View; label: string; icon: ReactNode; match: View[] }[] = [
+const NAV: { id: View; guestId?: View; label: string; icon: ReactNode; match: View[] }[] = [
   { id: "today", label: "Hoy", icon: <IconClock size={26} />, match: ["today"] },
-  { id: "practice", label: "Entrenar", icon: <IconKeyboard size={26} />, match: ["practice", "routes", "languages"] },
+  { id: "practice", guestId: "languages", label: "Entrenar", icon: <IconKeyboard size={26} />, match: ["practice", "routes", "languages"] },
   { id: "library", label: "Aprender", icon: <IconBook size={26} />, match: ["library"] },
-  { id: "challenges", label: "Resolver", icon: <IconTrophy size={26} />, match: ["challenges", "interview"] },
-  { id: "stats", label: "Progreso", icon: <IconChart size={26} />, match: ["stats", "achievements"] },
+  { id: "challenges", guestId: "interview", label: "Resolver", icon: <IconTrophy size={26} />, match: ["challenges", "interview"] },
+  { id: "stats", guestId: "achievements", label: "Progreso", icon: <IconChart size={26} />, match: ["stats", "achievements"] },
   { id: "settings", label: "Ajustes", icon: <IconGear size={26} />, match: ["settings"] },
 ];
 
-const SUB_NAVS: { views: View[]; tabs: { id: View; label: string }[] }[] = [
+const SUB_NAVS: { views: View[]; tabs: { id: View; label: string; needsLang?: boolean }[] }[] = [
   {
     views: ["practice", "routes", "languages"],
     tabs: [
-      { id: "practice", label: "Práctica" },
-      { id: "routes", label: "Rutas" },
+      { id: "practice", label: "Práctica", needsLang: true },
+      { id: "routes", label: "Rutas", needsLang: true },
       { id: "languages", label: "Lenguajes" },
     ],
   },
   {
     views: ["challenges", "interview"],
     tabs: [
-      { id: "challenges", label: "Desafíos y proyectos" },
+      { id: "challenges", label: "Desafíos y proyectos", needsLang: true },
       { id: "interview", label: "Entrevistas" },
     ],
   },
   {
     views: ["stats", "achievements"],
     tabs: [
-      { id: "stats", label: "Estadísticas" },
+      { id: "stats", label: "Estadísticas", needsLang: true },
       { id: "achievements", label: "Logros" },
     ],
   },
 ];
 
 /** Subnavegación de zona dentro del área principal para acceder a vistas agrupadas sin recargar la barra lateral. */
-export function ZoneSubNav({ view, setView }: { view: View; setView: (v: View) => void }) {
+export function ZoneSubNav({ view, setView, hasLang = true }: { view: View; setView: (v: View) => void; hasLang?: boolean }) {
   const grp = SUB_NAVS.find((s) => s.views.includes(view));
   if (!grp) return null;
   return (
     <nav className="zone-subnav" aria-label="Subsecciones">
-      {grp.tabs.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          className={`zone-subtab ${view === t.id ? "active" : ""}`}
-          aria-current={view === t.id ? "page" : undefined}
-          onClick={() => setView(t.id)}
-        >
-          {t.label}
-        </button>
-      ))}
+      {grp.tabs.map((t) => {
+        const disabled = !hasLang && !!t.needsLang;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            disabled={disabled}
+            title={disabled ? "Elegí un lenguaje primero" : undefined}
+            className={`zone-subtab ${view === t.id ? "active" : ""}`}
+            aria-current={view === t.id ? "page" : undefined}
+            onClick={() => setView(t.id)}
+          >
+            {t.label}
+          </button>
+        );
+      })}
     </nav>
   );
 }
 
 /** Navegación compacta para ventanas donde la barra lateral no entra. */
-export function MobileNav({ view, setView }: { view: View; setView: (v: View) => void }) {
+export function MobileNav({ view, setView, hasLang = true }: { view: View; setView: (v: View) => void; hasLang?: boolean }) {
   return (
     <nav className="frame mobile-nav" data-tour="nav" aria-label="Secciones">
       {NAV.map((n) => {
         const active = n.match.includes(view);
+        const target = hasLang ? n.id : (n.guestId ?? n.id);
         return (
           <button
             key={n.id}
             className={active ? "active" : ""}
             aria-current={active ? "page" : undefined}
-            onClick={() => setView(n.id)}
+            onClick={() => setView(target)}
           >
             {n.icon}
             <span className="mn-label">{n.label}</span>
@@ -218,8 +245,9 @@ export function Sidebar({ state, view, setView, update }: SidebarProps) {
       <nav className="nav" data-tour="nav" aria-label="Secciones">
         {NAV.map((n) => {
           const active = n.match.includes(view);
+          const target = lang ? n.id : (n.guestId ?? n.id);
           return (
-            <button key={n.id} className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={() => setView(n.id)}>
+            <button key={n.id} className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={() => setView(target)}>
               {n.icon}
               {n.label}
               <span className="chev"><IconChevron /></span>

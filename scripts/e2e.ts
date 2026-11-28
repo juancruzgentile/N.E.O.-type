@@ -714,21 +714,31 @@ try {
     await ctx.close();
   }
 
-  // 11a'. web instalable: anda sin internet y una versión nueva se aplica recién al tocar Actualizar, sin tocar el progreso
+  // 11a'. web instalable: núcleo liviano sin internet, temas bajo demanda (o bajados juntos desde Ajustes) y actualización segura
   if (WEB) {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "go" }), { sw: true });
     const manifest = await (await ctx.request.get(new URL((await page.locator('link[rel="manifest"]').getAttribute("href"))!, APP).href)).json().catch(() => null);
     ok(manifest?.display === "standalone" && manifest?.icons?.length > 0 && manifest?.start_url === "./", "la web tiene manifest para instalarla");
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const cacheInicial = await page.evaluate(async () => {
+      const ks = await caches.keys();
+      const urls = await Promise.all(ks.map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)));
+      return urls.flat();
+    });
+    ok(!cacheInicial.some((u) => /\/assets\/rust-/.test(u)), "M10: la instalación inicial no precachea chunks de temas en CacheStorage");
     await typeLesson(page, await lessonText(page));
     await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) ?? "{}").profiles ?? {}).some((p) => (p as { lessons?: unknown[] }).lessons?.length), KEY);
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByRole("button", { name: "Guardar toda la Biblioteca sin internet" }).click();
+    await page.getByText(/Toda la Biblioteca quedó guardada/).waitFor({ timeout: 15000 });
     await ctx.setOffline(true);
     await page.reload();
-    await page.locator(".code-box").waitFor();
+    await page.locator(".library, .today, .view").first().waitFor();
     await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await page.locator(".lib-nav").getByRole("button", { name: /Rust/ }).click();
     await page.locator(".lib-head h3", { hasText: "Rust" }).waitFor();
-    ok(true, "sin internet la web abre, practica y carga cualquier tema de la Biblioteca");
+    ok(true, "sin internet la web abre y carga toda la Biblioteca una vez descargada");
     await ctx.setOffline(false);
     swNuevo = "\n// versión nueva\n";
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()));
@@ -815,8 +825,12 @@ try {
     await page.goBack();
     ok((await page.locator(".lib-head h3").textContent()) === "Python", "Atrás vuelve al tema anterior");
     await page.goBack();
+    await page.locator(".lib-portada").waitFor();
+    ok(page.url().endsWith("#/biblioteca"), "M7: Atrás desde el primer tema vuelve a Portada y mapa");
+    await page.goBack();
     await page.locator(".code-box").waitFor();
     ok(page.url().endsWith("#/practica"), "y a la pantalla anterior");
+    await page.goForward();
     await page.goForward();
     await page.goForward();
     await page.reload();
@@ -1298,8 +1312,70 @@ try {
     await page.locator(".clase-relacionados").getByRole("button", { name: /Linux/ }).click();
     await page.locator(".lib-head h3", { hasText: "Linux" }).waitFor();
     ok(page.url().includes("#/biblioteca/linux"), "tocar un chip relacionado abre ese tema");
+
+    // H1: el paso de Memoria desde Hoy abre nivel 0 (Hola mundo), no nivel 1
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-card").nth(3).getByRole("button", { name: "Resolver ahora" }).click();
+    await page.locator(".recall-prompt").waitFor();
+    ok(
+      /Básico/i.test((await page.locator(".recall .kicker").textContent()) ?? "") &&
+        /Hola mundo/i.test((await page.locator(".recall-prompt").textContent()) ?? ""),
+      "H1: Hoy abre el nivel anunciado de Memoria (Python Básico · Hola mundo)",
+    );
+
+    // M6: práctica a medias pide confirmación al navegar y cancelar Atrás conserva la entrada previa del historial
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
+    ok(await page.getByText("¿Salir de la lección?").isVisible(), "M6: cambiar de sección con una lección a medias pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.goBack();
+    ok(await page.getByText("¿Salir de la lección?").isVisible(), "M6: Atrás con una lección a medias pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(150);
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.goBack();
+    await page.goBack();
+    ok(page.url().endsWith("#/ajustes"), "M6: cancelar Atrás preserva el historial anterior (#/ajustes)");
+
     ok(errors.length === 0, `Hoy y enlaces de clase sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
+  }
+
+  // 19. Perfil (L2) y sin lenguaje en Hoy (M1) + repaso directo desde Hoy (M4)
+  {
+    const ctx = await browser.newContext({ serviceWorkers: "block" });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(seedState({ lang: null }))] as const);
+    await page.goto(APP);
+    await page.locator(".nav").waitFor();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    ok(page.url().endsWith("#/entrevista"), "M1: sin lenguaje elegido, Resolver abre Entrevistas (vista accesible)");
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-card").nth(3).getByRole("button", { name: "Abrir Entrevistas" }).click();
+    ok(page.url().endsWith("#/entrevista"), "M1: sin lenguaje elegido, Hoy ofrece Entrevistas en lugar de dejar recallSel huérfano");
+    await page.locator(".avatar-btn").click();
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor({ state: "detached" });
+    ok(true, "L2: Editar perfil atrapa el diálogo y cierra con Esc");
+    await ctx.close();
+
+    const py = TOPICS.find((t) => t.id === "python")!;
+    const pyEntryId = entryId(py, py.entries[0]);
+    const rev = await open(browser, seedState({ lang: "python", review: { [pyEntryId]: { box: 0, due: "2020-01-01", n: 1, lapses: 0, ts: 0 } } }));
+    await rev.page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await rev.page.locator(".hoy-card").nth(1).getByRole("button", { name: "Practicar repaso" }).click();
+    await rev.page.locator(".snippet-title.is-review").waitFor({ timeout: 5000 });
+    ok(true, "M4: pulsar Practicar repaso desde Hoy abre directo un ejemplo de repaso");
+    ok(errors.length === 0 && rev.errors.length === 0, "M1/M4/L2 sin errores de consola");
+    await rev.ctx.close();
   }
 } finally {
   await browser.close();

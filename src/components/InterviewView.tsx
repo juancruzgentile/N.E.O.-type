@@ -1,7 +1,9 @@
 // Entrevistas: banco de preguntas para estudiar, práctica con corrección y entrevista simulada.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AppState } from "../types";
 import { BANCO } from "../interview/bank/index";
+import { repasoPendiente } from "../interview/engine";
+import { today } from "../store";
 import type { Pregunta } from "../interview/types";
 import { InterviewBank } from "./InterviewBank";
 import { InterviewExam } from "./InterviewExam";
@@ -13,6 +15,8 @@ interface Props {
   update: (fn: (s: AppState) => AppState) => void;
   /** hay una entrevista en curso (la app pide confirmar antes de salir) */
   onBusy: (busy: boolean) => void;
+  startReview?: number;
+  onConsumeStartReview?: () => void;
 }
 
 type Tab = "entrevista" | "practicar" | "banco";
@@ -22,7 +26,7 @@ const TABS: { id: Tab; nombre: string }[] = [
   { id: "banco", nombre: "Banco de preguntas" },
 ];
 
-export function InterviewView({ state, update, onBusy }: Props) {
+export function InterviewView({ state, update, onBusy, startReview, onConsumeStartReview }: Props) {
   const [tab, setTab] = useState<Tab>("entrevista");
   const [vivo, setVivo] = useState(false);
   const [repaso, setRepaso] = useState<{ n: number; preguntas: Pregunta[] } | null>(null);
@@ -30,6 +34,16 @@ export function InterviewView({ state, update, onBusy }: Props) {
     setVivo(v);
     onBusy(v);
   }, [onBusy]);
+
+  useEffect(() => {
+    if (!startReview || vivo) return;
+    const pendientes = repasoPendiente(state.interviewReview, BANCO, today());
+    if (pendientes.length > 0) {
+      setRepaso((r) => ({ n: (r?.n ?? 0) + 1, preguntas: pendientes }));
+      setTab("practicar");
+    }
+    onConsumeStartReview?.();
+  }, [startReview, vivo, state.interviewReview, onConsumeStartReview]);
 
   return (
     <div className="frame view iv">

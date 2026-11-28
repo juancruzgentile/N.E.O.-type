@@ -80,20 +80,48 @@ function sinInternet() {
   const archivos = todos(dir).map((f) => relative(dir, f).split("\\").join("/")).filter((f) => f !== "sw.js").sort();
   const huella = createHash("sha256");
   for (const f of archivos) huella.update(f).update(readFileSync(join(dir, f)));
-  const cache = `neo-${pkg.version}-${huella.digest("hex").slice(0, 12)}`;
+  const cacheId = `${pkg.version}-${huella.digest("hex").slice(0, 12)}`;
+  const core = archivos.filter((f) => !/^assets\/(?!index-).*\.js$/.test(f));
+  const temas = archivos.filter((f) => /^assets\/(?!index-).*\.js$/.test(f));
   writeFileSync(join(dir, "sw.js"), `// Generado por vite.config.ts. Guarda la app para usarla sin internet.
-const CACHE = ${JSON.stringify(cache)};
-const ARCHIVOS = ${JSON.stringify(["./", ...archivos])};
-self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS))));
+const SCOPE = new URL("./", self.location.href).pathname;
+const PREFIJO = "neo:" + SCOPE + ":";
+const CACHE = PREFIJO + ${JSON.stringify(cacheId)};
+const CORE = ${JSON.stringify(["./", ...core])};
+const TEMAS = ${JSON.stringify(temas)};
+self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE))));
 self.addEventListener("activate", (e) => e.waitUntil(
-  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("neo-") && k !== CACHE).map((k) => caches.delete(k))))
+  caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIJO) && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()),
 ));
-// la versión nueva espera hasta que la persona toca Actualizar
-self.addEventListener("message", (e) => { if (e.data === "actualizar") self.skipWaiting(); });
+// la versión nueva espera hasta que la persona toca Actualizar; también puede cachear toda la Biblioteca a pedido
+self.addEventListener("message", (e) => {
+  if (e.data === "actualizar") self.skipWaiting();
+  if (e.data === "precache-temas") {
+    e.waitUntil(
+      caches.open(CACHE).then((c) => c.addAll(TEMAS)).then(
+        () => e.ports[0]?.postMessage({ ok: true }),
+        () => e.ports[0]?.postMessage({ ok: false }),
+      ),
+    );
+  }
+});
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then((c) => c.match(e.request, { ignoreSearch: true })).then((r) => r || fetch(e.request)));
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (!url.pathname.startsWith(SCOPE)) return;
+  e.respondWith(
+    caches.open(CACHE).then((c) =>
+      c.match(e.request, { ignoreSearch: true }).then(
+        (r) =>
+          r ||
+          fetch(e.request).then((res) => {
+            if (res.ok && res.type === "basic") c.put(e.request, res.clone());
+            return res;
+          }),
+      ),
+    ),
+  );
 });
 `);
 }

@@ -27,6 +27,9 @@ interface Props {
   lang: LangId;
   challenge: Challenge | null;
   onExitChallenge: () => void;
+  onBusy?: (busy: boolean) => void;
+  startReview?: number;
+  onConsumeStartReview?: () => void;
 }
 
 interface Finished {
@@ -39,7 +42,7 @@ interface Finished {
 
 const challengeKey = (lang: LangId, c: Challenge) => `${lang}:${c.kind === "sprint" ? `sprint${c.seconds}` : "perfect"}`;
 
-export function PracticeView({ state, update, lang, challenge, onExitChallenge }: Props) {
+export function PracticeView({ state, update, lang, challenge, onExitChallenge, onBusy, startReview, onConsumeStartReview }: Props) {
   const settings = state.settings;
   const layout = layoutFor(settings);
   const profile = getProfile(state, lang);
@@ -139,6 +142,37 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
     setPerfectFails(0);
     loadLesson(make(profileRef.current));
   }, [make, challenge, loadLesson]);
+
+  // M4: desde Hoy ("Practicar repaso"), carga el tema pendiente y arranca directo en el ejemplo de repaso
+  useEffect(() => {
+    if (!startReview || challenge) return;
+    let alive = true;
+    const dia = today();
+    void cargarRepaso(reviewRef.current, dia).then(() => {
+      if (!alive) return;
+      const st = settingsRef.current;
+      const kb = st.excludeMissing ? layoutFor(st) : null;
+      const skip: string[] = [];
+      let rl: Lesson | null = null;
+      for (let id = pickDue(reviewRef.current, lang, dia); id && !rl; id = pickDue(reviewRef.current, lang, dia, skip)) {
+        rl = reviewLesson(id, kb);
+        skip.push(id);
+      }
+      if (rl) {
+        sinceReview.current = 0;
+        loadLesson(rl);
+      }
+      onConsumeStartReview?.();
+    });
+    return () => { alive = false; };
+  }, [startReview, challenge, lang, loadLesson, onConsumeStartReview]);
+
+  // avisa a App si hay una lección o desafío con pulsaciones sin terminar (M6)
+  const isBusy = !finished && (challenge?.kind === "sprint" ? sprintRunning : session.current.keystrokes > 0 && !session.current.done);
+  useEffect(() => {
+    onBusy?.(isBusy);
+  }, [isBusy, version, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const focusInput = useCallback(() => taRef.current?.focus(), []);
 

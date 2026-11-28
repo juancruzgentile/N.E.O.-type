@@ -128,7 +128,8 @@ html.calm .view h2, html.calm .neon-logo { animation: none !important; }
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
   transition: border-color 0.15s, background 0.15s, transform 0.15s;
 }
-.splash-menu button:hover, .splash-menu button:focus-visible { border-color: var(--cyan); background: var(--cyan-soft); transform: translateX(4px); outline: none; }
+.splash-menu button:hover { border-color: var(--cyan); background: var(--cyan-soft); transform: translateX(4px); }
+.splash-menu button:focus-visible { border-color: var(--focus-ring); background: var(--cyan-soft); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .splash-menu button.on { border-color: var(--cyan); }
 .splash-menu .sm-label { font-family: var(--ui); font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--strong); }
 .splash-menu button:hover .sm-label, .splash-menu button:focus-visible .sm-label, .splash-menu button.on .sm-label { color: var(--cyan); }
@@ -189,7 +190,9 @@ html.calm .view h2, html.calm .neon-logo { animation: none !important; }
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
   transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
-.zone-subtab:hover, .zone-subtab:focus-visible { border-color: var(--cyan); color: var(--strong); outline: none; }
+.zone-subtab:hover { border-color: var(--cyan); color: var(--strong); }
+.zone-subtab:focus-visible { border-color: var(--focus-ring); color: var(--strong); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.zone-subtab:disabled { opacity: 0.45; cursor: not-allowed; }
 .zone-subtab.active { border-color: var(--cyan); background: var(--cyan-soft); color: var(--cyan); }
 
 /* ── sesión de hoy ── */

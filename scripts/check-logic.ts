@@ -6,7 +6,7 @@ import {
 } from "../src/engine/stats";
 import { ACHIEVEMENTS, newAchievements } from "../src/engine/achievements";
 import { highlight } from "../src/highlight";
-import { initialState, mergeStates, streakDays, today } from "../src/store";
+import { initialState, mergeStates, streakDays, today, trimHoy } from "../src/store";
 import { addTotals, totalsOf } from "../src/engine/totals";
 import { check } from "../src/recall/check";
 import { RECALL, allExercises, levelOpen } from "../src/recall/exercises";
@@ -782,27 +782,102 @@ for (const [lang, code] of [
     relacionadosDe("python", visConFast).despues.some((x) => x.tema.id === "fastapi"),
     "relacionados: cuando se desbloquea un framework, aparece como siguiente paso del lenguaje",
   );
+  ok(
+    !relacionadosDe("claude", visSinFw).antes.some((x) => x.tema.id === "vectoriales") &&
+      relacionadosDe("claude", visSinFw).opcionales.some((x) => x.tema.id === "vectoriales"),
+    "L3: vectoriales figura como relación opcional en agentes IA, no como requisito previo",
+  );
 
   const dia = "2026-11-28";
   const sinLang = planDeHoy(initialState(), dia);
   ok(
-    sinLang.minutos === 20 && sinLang.pasos.length === 4 && sinLang.pasos[0].view === "languages",
-    "Hoy: sin lenguaje elegido, el paso 1 sugiere elegir lenguaje",
+    sinLang.minutos === 20 && sinLang.pasos.length === 4 && sinLang.pasos[0].view === "languages" && sinLang.pasos[3].view === "interview" && !sinLang.pasos[3].recall,
+    "H1/M1: sin lenguaje elegido, el paso 1 sugiere elegir lenguaje y el paso 4 apunta a Entrevistas",
   );
   const conLang = planDeHoy({ ...initialState(), lang: "python" }, dia, 10);
   ok(
-    conLang.minutos === 10 && conLang.pasos[0].view === "practice" && conLang.pasos[2].topicId === "python",
-    "Hoy: con lenguaje elegido, apunta a Práctica y sugiere su clase",
+    conLang.minutos === 10 && conLang.pasos[0].view === "practice" && conLang.pasos[2].topicId === "python" && conLang.pasos[3].recall?.level === 0,
+    "H1: con lenguaje elegido, apunta a Práctica, sugiere su clase y abre Recall en índice 0",
+  );
+  const todosRecall = Object.fromEntries(RECALL.flatMap((t) => t.levels.flatMap((l) => l.exercises.map((e) => [e.id, 1]))));
+  const finRecall = planDeHoy({ ...initialState(), lang: "python", recall: todosRecall }, dia);
+  ok(
+    finRecall.pasos[3].recall?.level === 0,
+    "H1: con los 60 ejercicios Recall resueltos, el nivel devuelto sigue dentro de rango (0)",
+  );
+
+  // M4: ignora IDs obsoletos y dispara startReview para pendientes reales
+  const validPythonEntry = `lib-python-${CATALOGO.find((t) => t.id === "python")!.ids[0]}`;
+  const conFantasma = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    review: { "lib-inexistente-xyz": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+    interviewReview: { "inexistente-99": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+  }, dia);
+  ok(
+    !conFantasma.pasos[1].startReview && /Explorá un ejemplo/.test(conFantasma.pasos[1].titulo),
+    "M4: Hoy ignora entradas obsoletas de Biblioteca/Entrevistas que ya no existen",
   );
   const conRepaso = planDeHoy({
     ...initialState(),
     lang: "python",
-    review: { "lib-python-variables": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+    review: { [validPythonEntry]: { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
     hoy: { [dia]: { minutos: 30, hechos: ["calentamiento", "nuevo"] } },
   }, dia);
   ok(
-    conRepaso.minutos === 30 && conRepaso.hechos === 2 && conRepaso.pasos[0].hecho && !conRepaso.pasos[1].hecho && /Repaso espaciado/.test(conRepaso.pasos[1].titulo),
-    "Hoy: conserva duración/marcados del día y prioriza repaso pendiente",
+    conRepaso.minutos === 30 && conRepaso.hechos === 2 && conRepaso.pasos[0].hecho && !conRepaso.pasos[1].hecho &&
+      /Repaso espaciado/.test(conRepaso.pasos[1].titulo) && conRepaso.pasos[1].startReview === true,
+    "M4: conserva duración/marcados del día, prioriza repaso real y pide arranque directo",
+  );
+  const sinLangConRepaso = planDeHoy({
+    ...initialState(),
+    review: { [validPythonEntry]: { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+  }, dia);
+  ok(
+    sinLangConRepaso.pasos[1].view === "library" && sinLangConRepaso.pasos[1].topicId === "python" && sinLangConRepaso.pasos[1].openClase === false,
+    "M4: sin lenguaje pero con repaso pendiente, abre la referencia del tema adeudado",
+  );
+
+  // M5: excluye clases completadas y acota ultima fuera de rango
+  const gitCat = CATALOGO.find((t) => t.id === "git")!;
+  const todasGit = Array.from({ length: gitCat.secciones ?? 10 }, (_, i) => i + 1);
+  const planLectura = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    lectura: {
+      git: { leidas: todasGit, ultima: 5 },
+      python: { leidas: [1], ultima: 200 },
+    },
+  }, dia);
+  ok(
+    planLectura.pasos[2].topicId === "python" && /sección 2\)/.test(planLectura.pasos[2].detalle),
+    "M5: Hoy descarta clases ya completadas (Git) y acota ultima=200 a sección válida en Python",
+  );
+
+  // M2 & M3: mergeStates granular para hoy y lectura, y trimHoy de 400 más recientes
+  const baseHoy = { ...initialState(), lang: "python" as const };
+  const tabA = { ...baseHoy, hoy: { [dia]: { minutos: 20 as const, hechos: ["calentamiento"] } }, lectura: { python: { leidas: [1, 2], ultima: 2 } } };
+  const tabB = { ...baseHoy, hoy: { [dia]: { minutos: 30 as const, hechos: ["repaso"] } }, lectura: { python: { leidas: [1, 3], ultima: 3 } } };
+  const mergedHoy = mergeStates(baseHoy, tabA, tabB);
+  ok(
+    mergedHoy.hoy[dia]?.minutos === 30 && mergedHoy.hoy[dia]?.hechos.includes("calentamiento") && mergedHoy.hoy[dia]?.hechos.includes("repaso"),
+    "M2: mergeStates fusiona cambios concurrentes de Hoy del mismo día (hechos y minutos)",
+  );
+  ok(
+    JSON.stringify(mergedHoy.lectura.python?.leidas) === "[1,2,3]",
+    "M2: mergeStates une las secciones leídas de la misma clase sin perder avances",
+  );
+
+  const muchosHoy: AppState["hoy"] = {};
+  for (let i = 0; i < 405; i++) {
+    const dt = new Date(Date.UTC(2025, 0, 1 + i));
+    const k = dt.toISOString().slice(0, 10);
+    muchosHoy[k] = { minutos: 20, hechos: ["calentamiento"] };
+  }
+  const recortado = trimHoy({ ...muchosHoy, "2026-02-31": { minutos: 20, hechos: [] } });
+  ok(
+    Object.keys(recortado).length === 400 && !("2025-01-01" in recortado) && "2026-02-09" in recortado && !("2026-02-31" in recortado),
+    "M3: trimHoy conserva los 400 días calendario reales más recientes",
   );
 }
 

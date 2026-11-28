@@ -16,7 +16,12 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
 
   const retomables = Object.entries(lectura)
     .map(([id, l]) => ({ tema: byId.get(id), lectura: l }))
-    .filter((x): x is { tema: TemaCatalogo; lectura: Lectura } => !!x.tema && !!x.tema.clase && x.lectura.leidas.length > 0)
+    .filter((x): x is { tema: TemaCatalogo; lectura: Lectura } => {
+      if (!x.tema || !x.tema.clase) return false;
+      const total = Math.max(1, x.tema.secciones ?? 1);
+      const validas = new Set(x.lectura.leidas.filter((n) => n >= 1 && n <= total));
+      return validas.size > 0 && validas.size < total;
+    })
     .sort((a, b) => b.lectura.leidas.length - a.lectura.leidas.length)
     .slice(0, 3);
 
@@ -34,7 +39,11 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
         <section className="lib-retomar" aria-label="Seguir donde quedaste">
           <h4>Seguir donde quedaste</h4>
           <div className="lib-retomar-grid">
-            {retomables.map(({ tema, lectura: lect }) => (
+            {retomables.map(({ tema, lectura: lect }) => {
+              const total = Math.max(1, tema.secciones ?? 1);
+              const leidas = new Set(lect.leidas.filter((n) => n >= 1 && n <= total)).size;
+              const ult = Math.min(total, Math.max(1, lect.ultima || 1));
+              return (
               <button
                 key={tema.id}
                 type="button"
@@ -45,11 +54,12 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                 <div className="lib-retomar-top">
                   <TopicBadge topic={tema} size={28} />
                   <strong>{tema.name}</strong>
-                  <span className="lib-count">Sección {lect.ultima}</span>
+                  <span className="lib-count">Sección {ult}</span>
                 </div>
-                <span className="lib-retomar-meta">{lect.leidas.length} secciones leídas · Seguir leyendo →</span>
+                <span className="lib-retomar-meta">{leidas} de {total} secciones leídas · Seguir leyendo →</span>
               </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

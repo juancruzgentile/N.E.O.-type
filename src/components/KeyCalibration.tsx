@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { AppState, LearnedKey } from "../types";
 import { LANG_ORDER, TRACK_ORDER, allChars } from "../data/curriculum";
 import { LAYOUTS, comboMap, comboText, isLearnable, layoutFor, readKey } from "../data/layouts";
+import { useModalFocus } from "./useModalFocus";
 
 type Update = (fn: (s: AppState) => AppState) => void;
 
@@ -29,6 +30,8 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
   const [msg, setMsg] = useState<string | null>(null);
   const [changed, setChanged] = useState(0);
   const deadRef = useRef<LearnedKey | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useModalFocus(boxRef);
   const layout = layoutFor(state.settings);
   const target = symbols[i];
   const done = i >= symbols.length;
@@ -81,7 +84,7 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
 
   return createPortal(
     <div className="modal-back" onClick={onClose}>
-      <div className="frame glow modal calib" role="dialog" aria-label="Calibrar teclado" onClick={(e) => e.stopPropagation()}>
+      <div ref={boxRef} className="frame glow modal calib" role="dialog" aria-modal="true" aria-label="Calibrar teclado" onClick={(e) => e.stopPropagation()}>
         <div className="kicker">Calibrar teclado · {LAYOUTS[id].name}</div>
         {done ? (
           <>

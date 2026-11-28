@@ -1,5 +1,5 @@
 import { planDeHoy, type PasoHoy } from "../engine/hoy";
-import { streakDays, today } from "../store";
+import { streakDays, today, trimHoy } from "../store";
 import type { AppState, DuracionHoy } from "../types";
 
 interface Props {
@@ -21,7 +21,7 @@ export function TodayView({ state, update, onStartStep }: Props) {
   const setDuracion = (min: DuracionHoy) =>
     update((s) => {
       const cur = s.hoy[dia] ?? { minutos: 20, hechos: [] };
-      return { ...s, hoy: { ...s.hoy, [dia]: { ...cur, minutos: min } } };
+      return { ...s, hoy: trimHoy({ ...s.hoy, [dia]: { ...cur, minutos: min } }) };
     });
 
   const togglePaso = (id: string) =>
@@ -29,7 +29,7 @@ export function TodayView({ state, update, onStartStep }: Props) {
       const cur = s.hoy[dia] ?? { minutos: plan.minutos, hechos: [] };
       const tiene = cur.hechos.includes(id);
       const hechos = tiene ? cur.hechos.filter((x) => x !== id) : [...cur.hechos, id];
-      return { ...s, hoy: { ...s.hoy, [dia]: { ...cur, hechos } } };
+      return { ...s, hoy: trimHoy({ ...s.hoy, [dia]: { ...cur, hechos } }) };
     });
 
   return (

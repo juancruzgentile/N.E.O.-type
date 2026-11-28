@@ -28,6 +28,15 @@ const KINDS: LessonResult["kind"][] = ["drill", "code", "sprint", "perfect"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const HOY_PASOS_VALIDOS = new Set(["calentamiento", "repaso", "nuevo", "memoria"]);
+
+/** Valida formato YYYY-MM-DD y existencia real en el calendario gregoriano. */
+export function isValidDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
 const num = (v: unknown, min: number, max: number, def: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
 const int = (v: unknown, min: number, max: number, def: number) => Math.round(num(v, min, max, def));
@@ -200,7 +209,10 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
     profiles[k] = sanitizeProfile(v, stagesOf(lang) - 1);
   }
   const days: Record<string, number> = {};
-  for (const [k, v] of entries(r.days, /^\d{4}-\d{2}-\d{2}$/, 4000)) days[k] = num(v, 0, 86_400, 0);
+  if (isObj(r.days)) {
+    const validDays = Object.keys(r.days).filter((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype" && isValidDate(k)).sort().slice(-4000);
+    for (const k of validDays) days[k] = num(r.days[k], 0, 86_400, 0);
+  }
 
   const challenges: Record<string, ChallengeRecord> = {};
   const chRe = new RegExp(`^(${LANG_IDS.join("|")}):(sprint30|sprint60|sprint120|perfect)$`);
@@ -217,7 +229,7 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
   // repaso: ids de entradas de la Biblioteca (que ya no existan se ignoran al usarse)
   const review: Record<string, ReviewItem> = {};
   for (const [k, v] of entries(r.review, /^lib-[a-z0-9]+(-[a-z0-9]+){0,30}$/, 3000)) {
-    if (!isObj(v) || k.length > 160 || typeof v.due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.due)) continue;
+    if (!isObj(v) || k.length > 160 || typeof v.due !== "string" || !isValidDate(v.due)) continue;
     review[k] = {
       box: int(v.box, 0, 4, 0),
       due: v.due,
@@ -238,7 +250,7 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
   // repaso de entrevistas: area-número (las preguntas que ya no existan se ignoran al usarse)
   const interviewReview: Record<string, ReviewItem> = {};
   for (const [k, v] of entries(r.interviewReview, /^[a-z]{1,12}-\d{2,3}$/, 1000)) {
-    if (!isObj(v) || typeof v.due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.due)) continue;
+    if (!isObj(v) || typeof v.due !== "string" || !isValidDate(v.due)) continue;
     interviewReview[k] = {
       box: int(v.box, 0, 4, 0),
       due: v.due,
@@ -247,28 +259,32 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
       ts: num(v.ts, 0, 8.64e15, 0),
     };
   }
-  // entrevistas terminadas: puesto, nivel y duración conocidos, y bien <= total
+  // entrevistas terminadas: puesto, nivel y duración conocidos, y bien <= total (conserva las 60 más recientes)
   const interviews: Record<string, InterviewRecord> = {};
-  for (const [k, v] of entries(r.interviews, /^i\d{10,14}$/, 60)) {
-    if (!isObj(v) || typeof v.total !== "number" || v.total < 1) continue;
-    const total = int(v.total, 1, 100, 1);
-    const areas: Record<string, [number, number]> = {};
-    for (const [a, x] of entries(v.areas, /^[a-z]{1,12}$/, 30)) {
-      if (!Array.isArray(x) || x.length !== 2) continue;
-      const t = int(x[1], 1, 100, 1);
-      areas[a] = [Math.min(t, int(x[0], 0, 100, 0)), t];
+  if (isObj(r.interviews)) {
+    const validIvKeys = Object.keys(r.interviews).filter((k) => /^i\d{10,14}$/.test(k)).sort().slice(-60);
+    for (const k of validIvKeys) {
+      const v = r.interviews[k];
+      if (!isObj(v) || typeof v.total !== "number" || v.total < 1) continue;
+      const total = int(v.total, 1, 100, 1);
+      const areas: Record<string, [number, number]> = {};
+      for (const [a, x] of entries(v.areas, /^[a-z]{1,12}$/, 30)) {
+        if (!Array.isArray(x) || x.length !== 2) continue;
+        const t = int(x[1], 1, 100, 1);
+        areas[a] = [Math.min(t, int(x[0], 0, 100, 0)), t];
+      }
+      interviews[k] = {
+        ts: num(v.ts, 0, 8.64e15, 0),
+        puesto: oneOf(v.puesto, PUESTOS.map((p) => p.id), "general"),
+        lang: typeof v.lang === "string" && /^[a-z]{1,12}$/.test(v.lang) ? v.lang : "python",
+        nivel: oneOf(v.nivel, NIVELES.map((n) => n.id), "junior"),
+        minutos: int(v.minutos, 1, 180, 15),
+        ms: num(v.ms, 0, 8.64e7, 0),
+        ok: Math.min(total, int(v.ok, 0, 100, 0)),
+        total,
+        areas,
+      };
     }
-    interviews[k] = {
-      ts: num(v.ts, 0, 8.64e15, 0),
-      puesto: oneOf(v.puesto, PUESTOS.map((p) => p.id), "general"),
-      lang: typeof v.lang === "string" && /^[a-z]{1,12}$/.test(v.lang) ? v.lang : "python",
-      nivel: oneOf(v.nivel, NIVELES.map((n) => n.id), "junior"),
-      minutos: int(v.minutos, 1, 180, 15),
-      ms: num(v.ms, 0, 8.64e7, 0),
-      ok: Math.min(total, int(v.ok, 0, 100, 0)),
-      total,
-      areas,
-    };
   }
   // frameworks ganados: solo ids con forma de id (los que ya no existan se ignoran al usarse)
   const frameworks: Record<string, number> = {};
@@ -282,13 +298,17 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
   }
   const duracionesHoy: readonly DuracionHoy[] = [10, 20, 30];
   const hoy: AppState["hoy"] = {};
-  for (const [k, v] of entries(r.hoy, /^\d{4}-\d{2}-\d{2}$/, 400)) {
-    if (!isObj(v)) continue;
-    const minutos = duracionesHoy.includes(v.minutos as DuracionHoy) ? (v.minutos as DuracionHoy) : 20;
-    const hechos = Array.isArray(v.hechos)
-      ? [...new Set(v.hechos.filter((h): h is string => typeof h === "string" && /^[a-z0-9-]{2,40}$/.test(h)))].slice(0, 12)
-      : [];
-    hoy[k] = { minutos, hechos };
+  if (isObj(r.hoy)) {
+    const validHoyKeys = Object.keys(r.hoy).filter((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype" && isValidDate(k)).sort().slice(-400);
+    for (const k of validHoyKeys) {
+      const v = r.hoy[k];
+      if (!isObj(v)) continue;
+      const minutos = duracionesHoy.includes(v.minutos as DuracionHoy) ? (v.minutos as DuracionHoy) : 20;
+      const hechos = Array.isArray(v.hechos)
+        ? [...new Set(v.hechos.filter((h): h is string => typeof h === "string" && HOY_PASOS_VALIDOS.has(h)))]
+        : [];
+      hoy[k] = { minutos, hechos };
+    }
   }
   const achievements: Record<string, number> = {};
   for (const [k, v] of entries(r.achievements, /^[a-z0-9]{1,24}$/, 100)) achievements[k] = num(v, 0, 8.64e15, 0);

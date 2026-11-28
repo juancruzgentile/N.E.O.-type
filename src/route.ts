@@ -14,10 +14,23 @@ export function readHash(): { view: View | null; rest: string[] } {
   return { view: (Object.keys(SLUG) as View[]).find((v) => SLUG[v] === slug) ?? null, rest };
 }
 
-/** Cambia el hash sin disparar hashchange. Completar una URL que solo tenía la pantalla (#/biblioteca → #/biblioteca/git) reemplaza la entrada; lo demás suma una para el botón Atrás. */
+let seq = 0;
+
+export function currentHistoryIdx(): number {
+  const st = typeof history !== "undefined" ? (history.state as { neoIdx?: unknown } | null) : null;
+  return typeof st?.neoIdx === "number" ? st.neoIdx : 0;
+}
+
+/** Cambia el hash sin disparar hashchange. `replace` actualiza la entrada actual; si no, apila una nueva para Atrás. */
 export function writeHash(h: string, replace = false) {
   const cur = location.hash;
   if (h === cur) return;
-  if (replace || (cur.split("/").length <= 2 && (cur.length <= 2 || h.startsWith(cur + "/")))) history.replaceState(null, "", h);
-  else history.pushState(null, "", h);
+  const curState = (history.state && typeof history.state === "object" ? history.state : {}) as Record<string, unknown>;
+  if (replace || cur.length <= 2) {
+    const idx = typeof curState.neoIdx === "number" ? curState.neoIdx : seq;
+    history.replaceState({ ...curState, neoIdx: idx }, "", h);
+  } else {
+    seq = Math.max(seq, currentHistoryIdx()) + 1;
+    history.pushState({ ...curState, neoIdx: seq }, "", h);
+  }
 }

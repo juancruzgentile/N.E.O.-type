@@ -6,6 +6,7 @@ export interface ConexionTema {
   de: string;
   a: string;
   porQue: string;
+  opcional?: boolean;
 }
 
 export const MAPA_CONEXIONES: readonly ConexionTema[] = [
@@ -30,8 +31,8 @@ export const MAPA_CONEXIONES: readonly ConexionTema[] = [
   { de: "kotlin", a: "compose", porQue: "interfaz declarativa de Kotlin" },
   { de: "php", a: "laravel", porQue: "framework de PHP" },
   { de: "c", a: "cpp", porQue: "C++ nace de C (punteros y memoria)" },
-  { de: "web-http", a: "apis", porQue: "una API es HTTP con reglas" },
-  { de: "formats", a: "apis", porQue: "JSON y YAML viajan en las APIs" },
+  { de: "web-http", a: "apis", porQue: "las APIs web (REST/JSON) viajan sobre HTTP" },
+  { de: "formats", a: "apis", porQue: "JSON y YAML viajan en las APIs web" },
   { de: "apis", a: "fastapi", porQue: "sirve APIs REST en Python" },
   { de: "apis", a: "django", porQue: "sirve vistas y APIs en Python" },
   { de: "apis", a: "spring", porQue: "sirve APIs REST en Java" },
@@ -46,10 +47,10 @@ export const MAPA_CONEXIONES: readonly ConexionTema[] = [
   { de: "asincronia", a: "redis", porQue: "Redis se usa como cola" },
   { de: "seguridad-datos", a: "storage", porQue: "qué proteger antes de cómo guardarlo" },
   { de: "testing", a: "docker", porQue: "se prueba antes de desplegar" },
-  { de: "vectoriales", a: "claude", porQue: "embeddings y búsqueda semántica en IA" },
-  { de: "vectoriales", a: "codex", porQue: "embeddings y búsqueda semántica en IA" },
-  { de: "vectoriales", a: "chatgpt", porQue: "embeddings y búsqueda semántica en IA" },
-  { de: "vectoriales", a: "gemini", porQue: "embeddings y búsqueda semántica en IA" },
+  { de: "vectoriales", a: "claude", porQue: "útil si armás búsqueda semántica o RAG con IA", opcional: true },
+  { de: "vectoriales", a: "codex", porQue: "útil si armás búsqueda semántica o RAG con IA", opcional: true },
+  { de: "vectoriales", a: "chatgpt", porQue: "útil si armás búsqueda semántica o RAG con IA", opcional: true },
+  { de: "vectoriales", a: "gemini", porQue: "útil si armás búsqueda semántica o RAG con IA", opcional: true },
 ];
 
 export interface TramoMapa {
@@ -97,22 +98,23 @@ export interface EnlaceTema {
   porQue: string;
 }
 
-/** Devuelve requisitos previos (`antes`) y siguientes pasos (`despues`) filtrados a los temas visibles. */
+/** Devuelve requisitos previos (`antes`), afinidades opcionales (`opcionales`) y siguientes pasos (`despues`) filtrados a los temas visibles. */
 export function relacionadosDe(
   topicId: string,
   visibles: readonly TemaCatalogo[],
-): { antes: EnlaceTema[]; despues: EnlaceTema[] } {
+): { antes: EnlaceTema[]; opcionales: EnlaceTema[]; despues: EnlaceTema[] } {
   const byId = new Map(visibles.map((t) => [t.id, t] as const));
   const antes: EnlaceTema[] = [];
+  const opcionales: EnlaceTema[] = [];
   const despues: EnlaceTema[] = [];
   for (const c of MAPA_CONEXIONES) {
     if (c.a === topicId) {
       const tema = byId.get(c.de);
-      if (tema) antes.push({ tema, porQue: c.porQue });
+      if (tema) (c.opcional ? opcionales : antes).push({ tema, porQue: c.porQue });
     } else if (c.de === topicId) {
       const tema = byId.get(c.a);
       if (tema) despues.push({ tema, porQue: c.porQue });
     }
   }
-  return { antes, despues };
+  return { antes, opcionales, despues };
 }

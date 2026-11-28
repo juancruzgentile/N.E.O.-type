@@ -213,12 +213,22 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
   ok(JSON.stringify(clean({ version: 1 }).review) === "{}", "sin repaso queda un objeto vacío");
 }
 
-// ── sesión diaria (hoy) ──
+// ── sesión diaria (hoy) y fechas reales de calendario (M3) ──
 {
+  const mucho = Object.fromEntries(
+    Array.from({ length: 401 }, (_, i) => [new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), { minutos: 20, hechos: ["calentamiento"] }]),
+  );
+  const st401 = clean({ version: 1, hoy: mucho });
+  const keys401 = Object.keys(st401.hoy);
+  ok(keys401.length === 400 && !keys401.includes("2025-01-01") && keys401.includes("2026-02-05"), "M3: al superar 400 días en hoy se conservan los 400 más recientes");
+
+  const fakePasos = JSON.stringify(Array.from({ length: 12 }, (_, i) => `falso-${i}`).concat(["calentamiento", "memoria"]));
   const st = clean(JSON.parse(`{
     "version": 1,
+    "days": { "2026-02-31": 120, "2026-11-28": 60 },
     "hoy": {
-      "2026-11-28": { "minutos": 10, "hechos": ["calentamiento", "repaso", "repaso", "<script>", "MAL"] },
+      "2026-11-28": { "minutos": 10, "hechos": ${fakePasos} },
+      "2026-02-31": { "minutos": 20, "hechos": ["calentamiento"] },
       "no-es-fecha": { "minutos": 20, "hechos": ["calentamiento"] },
       "2026-11-29": { "minutos": 999, "hechos": "mal" },
       "__proto__": { "minutos": 30, "hechos": ["calentamiento"] }
@@ -226,9 +236,10 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
   }`));
   const hoy = st.hoy["2026-11-28"];
   const manana = st.hoy["2026-11-29"];
-  ok(hoy?.minutos === 10 && JSON.stringify(hoy.hechos) === '["calentamiento","repaso"]', "hoy: acepta fecha válida, minutos válidos y pasos sin duplicados ni caracteres raros");
+  ok(!("2026-02-31" in st.days) && st.days["2026-11-28"] === 60, "M3: days descarta fechas inexistentes como 2026-02-31");
+  ok(hoy?.minutos === 10 && JSON.stringify(hoy.hechos) === '["calentamiento","memoria"]', "M3: hoy conserva solo pasos reconocidos sin dejarse desplazar por IDs desconocidos");
   ok(manana?.minutos === 20 && JSON.stringify(manana.hechos) === "[]", "hoy: minutos inválidos vuelven a 20 y hechos no-array se vacían");
-  ok(Object.keys(st.hoy).length === 2 && !Object.prototype.hasOwnProperty.call(st.hoy, "__proto__"), "hoy: descarta fechas inválidas y no contamina Object.prototype");
+  ok(Object.keys(st.hoy).length === 2 && !Object.prototype.hasOwnProperty.call(st.hoy, "__proto__") && !("2026-02-31" in st.hoy), "hoy: descarta fechas inválidas/inexistentes y no contamina Object.prototype");
   ok(JSON.stringify(clean({ version: 1 }).hoy) === "{}", "sin registros de hoy queda un objeto vacío");
 }
 
@@ -284,6 +295,8 @@ if (web) {
   ok([...web.matchAll(/\b(?:src|href)="([^"]+)"/g)].every((m) => m[1].startsWith("./") || m[1].startsWith("data:image/svg+xml,")), "la web solo carga archivos propios");
   const sw = readFileSync("dist-web/sw.js", "utf8");
   ok(/origin !== location\.origin\) return;/.test(sw) && !/https?:\/\//.test(sw) && !/localStorage|indexedDB/.test(sw), "el service worker solo atiende el mismo sitio y no toca el progreso");
+  ok(/PREFIJO = "neo:" \+ SCOPE/.test(sw) && /!url\.pathname\.startsWith\(SCOPE\)/.test(sw), "M11: el service worker aísla caché y solicitudes por ámbito de instalación");
+  ok(/CORE = /.test(sw) && !/"assets\/rust-[^"]+"/.test(sw.split("const TEMAS")[0]), "M10: la primera instalación de la PWA precachea solo el núcleo sin forzar temas");
   const registro = readFileSync("src/web.ts", "utf8");
   ok(/createPolicy\("neo-sw"/.test(registro) && /if \(u !== "\.\/sw\.js"\) throw/.test(registro), "la política de Trusted Types de la web solo deja pasar ./sw.js");
 }

@@ -12,6 +12,27 @@ export function actualizar() {
   esperando.postMessage("actualizar");
 }
 
+/** Descarga bajo demanda todos los temas de la Biblioteca en la caché del Service Worker. */
+export async function guardarBibliotecaOffline(): Promise<boolean> {
+  if (!("serviceWorker" in navigator)) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sw = reg.active ?? navigator.serviceWorker.controller;
+    if (!sw) return false;
+    return await new Promise<boolean>((resolve) => {
+      const ch = new MessageChannel();
+      const t = setTimeout(() => resolve(false), 30_000);
+      ch.port1.onmessage = (e) => {
+        clearTimeout(t);
+        resolve(Boolean((e.data as { ok?: boolean } | null)?.ok));
+      };
+      sw.postMessage("precache-temas", [ch.port2]);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export function registrarWeb() {
   if (!("serviceWorker" in navigator)) return;
   // la CSP pide Trusted Types: esta política solo deja pasar el service worker de la app

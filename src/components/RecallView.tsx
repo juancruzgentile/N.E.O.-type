@@ -15,7 +15,8 @@ interface Props {
 
 /** Un nivel de ejercicios de memoria: consigna, respuesta escrita y corrección. */
 export function RecallView({ topic, level, state, update, onExit, onOpen }: Props) {
-  const lv = topic.levels[level];
+  const safeLevel = Math.max(0, Math.min(topic.levels.length - 1, level));
+  const lv = topic.levels[safeLevel];
   const done = state.recall;
   // arranca en el primero sin resolver; si ya estaban todos, desde el principio
   const [index, setIndex] = useState(() => Math.max(0, lv.exercises.findIndex((e) => !done[e.id])));
@@ -53,8 +54,8 @@ export function RecallView({ topic, level, state, update, onExit, onOpen }: Prop
     else setFinished(true);
   };
 
-  const hasNext = level + 1 < topic.levels.length;
-  const nextOpen = hasNext && levelOpen(done, topic, level + 1);
+  const hasNext = safeLevel + 1 < topic.levels.length;
+  const nextOpen = hasNext && levelOpen(done, topic, safeLevel + 1);
 
   if (finished) {
     return (
@@ -63,14 +64,14 @@ export function RecallView({ topic, level, state, update, onExit, onOpen }: Prop
         <h2>{levelDone(done, lv) ? "¡Nivel completo!" : "Fin del nivel"}</h2>
         <p className="sub">
           {nextOpen
-            ? `Se abrió el nivel ${topic.levels[level + 1].name}.`
+            ? `Se abrió el nivel ${topic.levels[safeLevel + 1].name}.`
             : hasNext
               ? "Te quedan ejercicios sin resolver en este nivel."
               : `Terminaste todos los niveles de ${topic.name}.`}
         </p>
         <div className="actions">
-          {nextOpen && <button className="btn primary" onClick={() => onOpen(level + 1)}>Nivel {topic.levels[level + 1].name}</button>}
-          <button className={"btn" + (nextOpen ? "" : " primary")} onClick={() => onOpen(level)}>Repetir el nivel</button>
+          {nextOpen && <button className="btn primary" onClick={() => onOpen(safeLevel + 1)}>Nivel {topic.levels[safeLevel + 1].name}</button>}
+          <button className={"btn" + (nextOpen ? "" : " primary")} onClick={() => onOpen(safeLevel)}>Repetir el nivel</button>
           <button className="btn" onClick={onExit}>Volver a desafíos</button>
         </div>
       </div>

@@ -53,6 +53,8 @@ export interface TemaCatalogo extends Pick<Topic, "id" | "name" | "group" | "emb
   entradas: number;
   /** nombre de la pestaña de la clase, si el tema tiene una */
   clase?: string;
+  /** cantidad total de secciones de la clase */
+  secciones?: number;
   /** ids de las entradas sin el comienzo `lib-<tema>-`: el repaso sabe de qué tema es cada una sin cargarlo */
   ids: string[];
   /** solo frameworks: lenguajes y proyectos que lo abren */

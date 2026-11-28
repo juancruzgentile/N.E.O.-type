@@ -18,7 +18,7 @@
   max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   padding: 4px; margin: -4px; /* lugar para el borde de foco, que el scroll recortaría */
 }
-.lib-group-name { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
+.lib-group-name { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .lib-nav button {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; text-align: left;
   background: none; border: 1px solid transparent; color: var(--text); font-size: 16px;
@@ -26,7 +26,7 @@
 .lib-nav button:hover { background: var(--cyan-soft); }
 .lib-nav button.on { border-color: var(--cyan); background: var(--cyan-soft); color: var(--cyan); }
 /* nombre de grupo que se pliega: mismo aspecto que el título fijo, con la flecha que gira al abrir */
-.lib-nav button.lib-group-name { padding: 2px 0; gap: 6px; font-size: 12px; color: var(--dim); }
+.lib-nav button.lib-group-name { padding: 2px 0; gap: 6px; font-size: 12px; color: var(--muted); }
 .lib-nav button.lib-group-name:hover { background: none; color: var(--text); }
 .lib-group-name { display: flex; align-items: center; gap: 6px; }
 .lib-group-name:not([aria-expanded="false"]) svg { transform: rotate(90deg); }
@@ -67,7 +67,7 @@
 .clase-indice-boton { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; background: none; border: none; color: var(--strong); font-size: 14px; font-weight: 600; text-align: left; }
 .clase-indice-boton[aria-expanded="true"] svg { transform: rotate(90deg); }
 .clase-indice-pos { margin-left: auto; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); }
-.clase-indice-titulo { display: none; margin-bottom: 8px; font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); }
+.clase-indice-titulo { display: none; margin-bottom: 8px; font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
 .clase-indice ol { display: none; margin: 0; padding: 0 0 8px; list-style: none; max-height: 60vh; overflow-y: auto; }
 .clase-indice ol.abierto { display: block; }
 .clase-indice a { display: block; padding: 5px 12px; border-left: 2px solid transparent; color: var(--text2); font-size: 14px; line-height: 1.35; text-decoration: none; }
@@ -238,7 +238,10 @@
   background: var(--input-bg); border: 1px solid var(--line); color: var(--text);
   transition: border-color 0.15s, background 0.15s;
 }
-.lib-mapa-nodo:hover, .lib-mapa-nodo:focus-visible { border-color: var(--lc, var(--cyan)); background: color-mix(in srgb, var(--lc, var(--cyan)) 10%, var(--input-bg)); outline: none; }
+.lib-mapa-nodo:hover { border-color: var(--lc, var(--cyan)); background: color-mix(in srgb, var(--lc, var(--cyan)) 10%, var(--input-bg)); }
+.lib-mapa-nodo:focus-visible, .lib-retomar-card:focus-visible, .clase-rel-chip:focus-visible, .clase-vecino:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.clase-seccion h4:focus { outline: none; }
+.clase-seccion h4:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .lib-mapa-nodo.iniciado { border-left: 3px solid var(--green); }
 .lib-mapa-nodo-top { display: flex; align-items: center; gap: 8px; }
 .lib-mapa-nodo-nm { font-size: 14.5px; font-weight: 600; color: var(--strong); }
