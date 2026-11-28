@@ -31,8 +31,31 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
         <div className="kicker">RUTA DE APRENDIZAJE</div>
         <h3>Portada y mapa de temas</h3>
         <p>
-          Elegí un tema para leer su <b>Clase</b> paso a paso o abrir la <b>Referencia rápida</b>. Al practicar un ejemplo vuelve solo a tus lecciones de repaso.
+          Elegí cualquier tema para empezar por su <b>Clase</b> guiada o saltar directo a la <b>Referencia rápida</b>.
         </p>
+        <div className="lib-pilares">
+          <div className="lib-pilar">
+            <span className="lib-pilar-num">01</span>
+            <div>
+              <strong>Clase paso a paso</strong>
+              <span>Conceptos, ejemplos y diagramas sin apuro.</span>
+            </div>
+          </div>
+          <div className="lib-pilar">
+            <span className="lib-pilar-num">02</span>
+            <div>
+              <strong>Referencia rápida</strong>
+              <span>Buscá con <kbd>/</kbd> y filtrá por nivel o categoría.</span>
+            </div>
+          </div>
+          <div className="lib-pilar">
+            <span className="lib-pilar-num">03</span>
+            <div>
+              <strong>Repaso espaciado</strong>
+              <span>Lo que practicás acá vuelve solo a tus lecciones.</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {retomables.length > 0 && (
@@ -43,6 +66,7 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
               const total = Math.max(1, tema.secciones ?? 1);
               const leidas = new Set(lect.leidas.filter((n) => n >= 1 && n <= total)).size;
               const ult = Math.min(total, Math.max(1, lect.ultima || 1));
+              const pct = Math.round((leidas / total) * 100);
               return (
               <button
                 key={tema.id}
@@ -56,6 +80,7 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                   <strong>{tema.name}</strong>
                   <span className="lib-count">Sección {ult}</span>
                 </div>
+                <span className="lib-retomar-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
                 <span className="lib-retomar-meta">{leidas} de {total} secciones leídas · Seguir leyendo →</span>
               </button>
               );
@@ -83,21 +108,28 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                   <div className="lib-mapa-nodos">
                     {lista.map((t) => {
                       const lect = lectura[t.id];
+                      const total = Math.max(1, t.secciones ?? 1);
+                      const validas = lect ? new Set(lect.leidas.filter((n) => n >= 1 && n <= total)).size : 0;
+                      const iniciado = validas > 0;
+                      const completa = !!t.clase && validas >= total;
                       const rel = relacionadosDe(t.id, topics);
                       const sig = rel.despues.slice(0, 2).map((x) => x.tema.name).join(" · ");
                       return (
                         <button
                           key={t.id}
                           type="button"
-                          className={`lib-mapa-nodo ${lect?.leidas.length ? "iniciado" : ""}`}
+                          className={`lib-mapa-nodo ${iniciado ? "iniciado" : ""} ${completa ? "completa" : ""}`}
                           style={{ "--lc": t.color } as CSSProperties}
                           onClick={() => onOpenTopic(t.id, !!t.clase)}
                         >
                           <div className="lib-mapa-nodo-top">
                             <TopicBadge topic={t} size={24} />
                             <span className="lib-mapa-nodo-nm">{t.name}</span>
-                            {lect?.leidas.length ? <span className="lib-mapa-check" title="Clase iniciada">✓</span> : null}
+                            {iniciado ? <span className="lib-mapa-check" title={completa ? "Clase completa" : "Clase iniciada"}>{completa ? "★" : "✓"}</span> : null}
                           </div>
+                          <span className="lib-mapa-meta">
+                            {t.clase ? `Clase (${t.secciones ?? 1} sec) · ` : ""}{t.entradas} ej
+                          </span>
                           {sig && <span className="lib-mapa-sig">Sigue → {sig}</span>}
                         </button>
                       );
