@@ -5,7 +5,7 @@ import { LANGS, isTrack, stageCount } from "../data/curriculum";
 import { progressToNext } from "../engine/stats";
 import { getProfile, today } from "../store";
 import {
-  IconBook, IconChart, IconChat, IconChevron, IconClock, IconCross, IconExpand, IconGear, IconHome, IconKeyboard, IconMap, IconMedal, IconPulse, IconTrophy,
+  IconBook, IconChart, IconChevron, IconClock, IconCross, IconExpand, IconGear, IconHome, IconKeyboard, IconPulse, IconTrophy,
 } from "./icons";
 import { MusicMini, MusicPlayer } from "./MusicPlayer";
 import { Avatar, AvatarPicker } from "./Avatar";
@@ -106,32 +106,79 @@ interface SidebarProps {
   update: (fn: (s: AppState) => AppState) => void;
 }
 
-const NAV: { id: View; label: string; icon: ReactNode }[] = [
-  { id: "practice", label: "Práctica", icon: <IconKeyboard size={30} /> },
-  { id: "routes", label: "Rutas", icon: <IconMap size={30} /> },
-  { id: "stats", label: "Estadísticas", icon: <IconChart size={30} /> },
-  { id: "challenges", label: "Desafíos", icon: <IconTrophy size={30} /> },
-  { id: "library", label: "Biblioteca", icon: <IconBook size={30} /> },
-  { id: "interview", label: "Entrevistas", icon: <IconChat size={30} /> },
-  { id: "achievements", label: "Logros", icon: <IconMedal size={30} /> },
-  { id: "settings", label: "Ajustes", icon: <IconGear size={30} /> },
+const NAV: { id: View; label: string; icon: ReactNode; match: View[] }[] = [
+  { id: "today", label: "Hoy", icon: <IconClock size={26} />, match: ["today"] },
+  { id: "practice", label: "Entrenar", icon: <IconKeyboard size={26} />, match: ["practice", "routes", "languages"] },
+  { id: "library", label: "Aprender", icon: <IconBook size={26} />, match: ["library"] },
+  { id: "challenges", label: "Resolver", icon: <IconTrophy size={26} />, match: ["challenges", "interview"] },
+  { id: "stats", label: "Progreso", icon: <IconChart size={26} />, match: ["stats", "achievements"] },
+  { id: "settings", label: "Ajustes", icon: <IconGear size={26} />, match: ["settings"] },
 ];
+
+const SUB_NAVS: { views: View[]; tabs: { id: View; label: string }[] }[] = [
+  {
+    views: ["practice", "routes", "languages"],
+    tabs: [
+      { id: "practice", label: "Práctica" },
+      { id: "routes", label: "Rutas" },
+      { id: "languages", label: "Lenguajes" },
+    ],
+  },
+  {
+    views: ["challenges", "interview"],
+    tabs: [
+      { id: "challenges", label: "Desafíos y proyectos" },
+      { id: "interview", label: "Entrevistas" },
+    ],
+  },
+  {
+    views: ["stats", "achievements"],
+    tabs: [
+      { id: "stats", label: "Estadísticas" },
+      { id: "achievements", label: "Logros" },
+    ],
+  },
+];
+
+/** Subnavegación de zona dentro del área principal para acceder a vistas agrupadas sin recargar la barra lateral. */
+export function ZoneSubNav({ view, setView }: { view: View; setView: (v: View) => void }) {
+  const grp = SUB_NAVS.find((s) => s.views.includes(view));
+  if (!grp) return null;
+  return (
+    <nav className="zone-subnav" aria-label="Subsecciones">
+      {grp.tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className={`zone-subtab ${view === t.id ? "active" : ""}`}
+          aria-current={view === t.id ? "page" : undefined}
+          onClick={() => setView(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 /** Navegación compacta para ventanas donde la barra lateral no entra. */
 export function MobileNav({ view, setView }: { view: View; setView: (v: View) => void }) {
   return (
     <nav className="frame mobile-nav" data-tour="nav" aria-label="Secciones">
-      {NAV.map((n) => (
-        <button
-          key={n.id}
-          className={view === n.id ? "active" : ""}
-          aria-current={view === n.id ? "page" : undefined}
-          onClick={() => setView(n.id)}
-        >
-          {n.icon}
-          <span className="mn-label">{n.label}</span>
-        </button>
-      ))}
+      {NAV.map((n) => {
+        const active = n.match.includes(view);
+        return (
+          <button
+            key={n.id}
+            className={active ? "active" : ""}
+            aria-current={active ? "page" : undefined}
+            onClick={() => setView(n.id)}
+          >
+            {n.icon}
+            <span className="mn-label">{n.label}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 }
@@ -169,13 +216,16 @@ export function Sidebar({ state, view, setView, update }: SidebarProps) {
         </div>
       </div>
       <nav className="nav" data-tour="nav" aria-label="Secciones">
-        {NAV.map((n) => (
-          <button key={n.id} className={view === n.id ? "active" : ""} onClick={() => setView(n.id)}>
-            {n.icon}
-            {n.label}
-            <span className="chev"><IconChevron /></span>
-          </button>
-        ))}
+        {NAV.map((n) => {
+          const active = n.match.includes(view);
+          return (
+            <button key={n.id} className={active ? "active" : ""} aria-current={active ? "page" : undefined} onClick={() => setView(n.id)}>
+              {n.icon}
+              {n.label}
+              <span className="chev"><IconChevron /></span>
+            </button>
+          );
+        })}
       </nav>
       <div className="goal">
         <h4>Objetivo diario</h4>

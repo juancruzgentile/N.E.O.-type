@@ -49,6 +49,7 @@ export const initialState = (): AppState => ({
   frameworks: {},
   frameworksChecked: false,
   lectura: {},
+  hoy: {},
 });
 
 const stagesOf = (l: LangId) => stageCount(l);
@@ -85,7 +86,7 @@ function readRaw(): string | null {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Partes del estado que se combinan clave por clave. */
-const MAPS = ["settings", "profiles", "days", "challenges", "projects", "review", "recall", "shortcuts", "achievements", "interviewReview", "interviews", "frameworks", "lectura"] as const;
+const MAPS = ["settings", "profiles", "days", "challenges", "projects", "review", "recall", "shortcuts", "achievements", "interviewReview", "interviews", "frameworks", "lectura", "hoy"] as const;
 
 /**
  * Combina los cambios de esta ventana (`ours`) con los de otra (`theirs`),

@@ -15,8 +15,9 @@ import { findSet } from "./shortcuts/exercises";
 import { findRecall } from "./recall/exercises";
 import { PROJECTS } from "./projects/projects";
 import { AchBadge } from "./components/AchBadge";
-import { Footer, Header, MobileNav, Sidebar } from "./components/Chrome";
+import { Footer, Header, MobileNav, Sidebar, ZoneSubNav } from "./components/Chrome";
 import { useMusicInit } from "./components/MusicPlayer";
+import { TodayView } from "./components/TodayView";
 import { Tutorial } from "./components/Tutorial";
 import { type Challenge, PracticeView } from "./components/PracticeView";
 import { AchievementsView } from "./components/AchievementsView";
@@ -54,6 +55,7 @@ export default function App() {
   // ejercicios de memoria abiertos (n cambia para volver a empezar el mismo nivel)
   const [recallSel, setRecallSel] = useState<{ topic: string; level: number; n: number } | null>(null);
   const [shortcutSel, setShortcutSel] = useState<{ set: string; level: number; n: number } | null>(null);
+  const [libDest, setLibDest] = useState<{ id: string; clase?: boolean } | null>(null);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   /** Corre `fn` enseguida, o después de confirmar si hay un proyecto a medias. */
   const guard = (fn: () => void) => {
@@ -102,7 +104,7 @@ export default function App() {
   }, [state, update]);
 
   const lang = state.lang;
-  const needsLang = !lang && view !== "settings" && view !== "achievements" && view !== "library" && view !== "interview";
+  const needsLang = !lang && view !== "today" && view !== "settings" && view !== "achievements" && view !== "library" && view !== "interview";
   const current: View = needsLang ? "languages" : view;
 
   const pickLang = (l: LangId) => {
@@ -111,6 +113,7 @@ export default function App() {
     setProjectId(null);
     setRecallSel(null);
     setShortcutSel(null);
+    setLibDest(null);
     setView("practice");
   };
 
@@ -119,6 +122,7 @@ export default function App() {
       setProjectId(null);
       setRecallSel(null);
       setShortcutSel(null);
+      setLibDest(null);
       if (v !== "practice") setChallenge(null);
       setView(v);
     });
@@ -201,6 +205,28 @@ export default function App() {
         <MobileNav view={current} setView={goto} />
         <div className="body">
           <main className="main">
+            {!project && !recallTopic && !shortcutSet && !challenge && <ZoneSubNav view={current} setView={goto} />}
+            {current === "today" && (
+              <TodayView
+                state={state}
+                update={update}
+                onStartStep={(paso) => {
+                  if (paso.recall) {
+                    setChallenge(null);
+                    setProjectId(null);
+                    setShortcutSel(null);
+                    setLibDest(null);
+                    setRecallSel({ topic: paso.recall.topic, level: paso.recall.level, n: 0 });
+                    setView("challenges");
+                  } else if (paso.view === "library" && paso.topicId) {
+                    setLibDest({ id: paso.topicId, clase: !!paso.openClase });
+                    setView("library");
+                  } else {
+                    goto(paso.view);
+                  }
+                }}
+              />
+            )}
             {current === "languages" && <LanguagesView state={state} onPick={pickLang} />}
             {current === "practice" && lang && (
               <PracticeView
@@ -272,7 +298,15 @@ export default function App() {
                 }}
               />
             )}
-            {current === "library" && <LibraryView lang={lang} state={state} update={update} />}
+            {current === "library" && (
+              <LibraryView
+                lang={lang}
+                state={state}
+                update={update}
+                dest={libDest}
+                onConsumeDest={() => setLibDest(null)}
+              />
+            )}
             {current === "interview" && <InterviewView state={state} update={update} onBusy={onInterviewBusy} />}
             {current === "achievements" && <AchievementsView state={state} />}
             {current === "settings" && (

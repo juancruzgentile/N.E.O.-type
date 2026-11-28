@@ -213,6 +213,25 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
   ok(JSON.stringify(clean({ version: 1 }).review) === "{}", "sin repaso queda un objeto vacío");
 }
 
+// ── sesión diaria (hoy) ──
+{
+  const st = clean(JSON.parse(`{
+    "version": 1,
+    "hoy": {
+      "2026-11-28": { "minutos": 10, "hechos": ["calentamiento", "repaso", "repaso", "<script>", "MAL"] },
+      "no-es-fecha": { "minutos": 20, "hechos": ["calentamiento"] },
+      "2026-11-29": { "minutos": 999, "hechos": "mal" },
+      "__proto__": { "minutos": 30, "hechos": ["calentamiento"] }
+    }
+  }`));
+  const hoy = st.hoy["2026-11-28"];
+  const manana = st.hoy["2026-11-29"];
+  ok(hoy?.minutos === 10 && JSON.stringify(hoy.hechos) === '["calentamiento","repaso"]', "hoy: acepta fecha válida, minutos válidos y pasos sin duplicados ni caracteres raros");
+  ok(manana?.minutos === 20 && JSON.stringify(manana.hechos) === "[]", "hoy: minutos inválidos vuelven a 20 y hechos no-array se vacían");
+  ok(Object.keys(st.hoy).length === 2 && !Object.prototype.hasOwnProperty.call(st.hoy, "__proto__"), "hoy: descarta fechas inválidas y no contamina Object.prototype");
+  ok(JSON.stringify(clean({ version: 1 }).hoy) === "{}", "sin registros de hoy queda un objeto vacío");
+}
+
 // ── Content Security Policy del build ──
 let html = "";
 try {

@@ -248,7 +248,7 @@ try {
   // 3. desafío de precisión perfecta: un error en el último carácter no da récord
   {
     const { page, ctx } = await open(browser, seedState({ settings: { errorMode: "advance" } }));
-    await page.getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
     await focusPractice(page);
     const text = await lessonText(page);
@@ -457,16 +457,31 @@ try {
     const wide: string[] = [];
     if ((await overflow()) > 0) wide.push(`Práctica (${await overflow()} px)`);
     let navOk = true;
-    for (const name of ["Rutas", "Estadísticas", "Desafíos", "Biblioteca", "Logros", "Ajustes", "Práctica"]) {
+    for (const name of ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso", "Ajustes"]) {
       await page.locator(".mobile-nav").getByRole("button", { name }).click();
       await page.waitForTimeout(200);
       navOk &&= (await page.locator('.mobile-nav button[aria-current="page"]').textContent())?.includes(name) ?? false;
       const px = await overflow();
       if (px > 0) wide.push(`${name} (${px} px)`);
     }
+    // sub-pestañas dentro de Entrenar, Resolver y Progreso tampoco desbordan
+    await page.locator(".mobile-nav").getByRole("button", { name: "Entrenar" }).click();
+    for (const tab of ["Rutas", "Lenguajes", "Práctica"]) {
+      await page.locator(".zone-subnav").getByRole("button", { name: tab }).click();
+      await page.waitForTimeout(150);
+      if ((await overflow()) > 0) wide.push(`${tab} (${await overflow()} px)`);
+    }
+    await page.locator(".mobile-nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.waitForTimeout(150);
+    if ((await overflow()) > 0) wide.push(`Entrevistas (${await overflow()} px)`);
+    await page.locator(".mobile-nav").getByRole("button", { name: "Progreso" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Logros" }).click();
+    await page.waitForTimeout(150);
+    if ((await overflow()) > 0) wide.push(`Logros (${await overflow()} px)`);
     await page.getByTitle("Elegir lenguaje").click();
     await page.waitForTimeout(200);
-    if ((await overflow()) > 0) wide.push(`Lenguajes (${await overflow()} px)`);
+    if ((await overflow()) > 0) wide.push(`Lenguajes header (${await overflow()} px)`);
     ok(navOk, `${label}: la navegación compacta lleva a cada sección`);
     ok(wide.length === 0, `${label}: ninguna vista se desplaza de costado${wide.length ? " — desbordan: " + wide.join(", ") : ""}`);
     await ctx.close();
@@ -508,7 +523,7 @@ try {
   // 10. proyectos: sangrías con Tab, cronómetro, récord y desbloqueo en orden
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     const cards = page.locator(".project-card");
     ok((await cards.count()) === 21, "hay 21 proyectos");
     ok((await cards.nth(1).locator(".btn").count()) === 0 && /Terminá el proyecto 1/.test((await cards.nth(1).textContent()) ?? ""), "el proyecto 2 empieza bloqueado");
@@ -533,7 +548,7 @@ try {
     await page.keyboard.press("Tab");
     ok((await page.locator(".project-box .ch.typed").count()) === before, "Tab fuera de la sangría es un error y no avanza");
     // salir a mitad pide confirmación
-    await page.locator(".nav").getByRole("button", { name: "Logros" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
     await page.getByRole("alertdialog").waitFor();
     ok(true, "salir con un proyecto a medias pide confirmación");
     await page.getByRole("button", { name: "Seguir escribiendo" }).click();
@@ -556,12 +571,15 @@ try {
     await ctx.close();
   }
 
-  // 11. biblioteca: temas, búsqueda rápida y próximamente
+  // 11. biblioteca: portada con mapa, temas, búsqueda rápida y próximamente
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "go" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    await page.locator(".library").waitFor();
-    ok((await page.locator(".lib-head h3").textContent()) === "Go", "abre en el lenguaje que estás practicando");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-portada").waitFor();
+    ok((await page.locator(".lib-mapa-nodo").count()) >= 30, "la Biblioteca abre en la Portada con el mapa de temas");
+    await page.locator(".lib-mapa").getByRole("button", { name: /^Go\b/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Go" }).waitFor();
+    ok((await page.locator(".lib-head h3").textContent()) === "Go", "tocar un nodo del mapa abre ese tema");
     await page.locator(".lib-nav").getByRole("button", { name: /Python/ }).click();
     ok((await page.locator(".lib-head h3").textContent()) === "Python", "cambia de tema desde el índice");
     const indice = await page.evaluate(() => {
@@ -676,7 +694,10 @@ try {
     const bajados = () => page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name));
     const bajo = async (n: string) => (await bajados()).some((u) => pedazo(n).test(u));
     ok(!(await bajo("go")) && !(await bajo("python")), "la web arranca sin bajar ningún tema");
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-portada").waitFor();
+    ok(!(await bajo("go")) && !(await bajo("python")), "abrir la portada tampoco descarga temas todavía");
+    await page.locator(".lib-nav").getByRole("button", { name: /^Go/ }).click();
     await page.locator(".lib-head h3", { hasText: "Go" }).waitFor();
     ok((await bajo("go")) && !(await bajo("python")) && !(await bajo("rust")), "abrir un tema baja solo ese tema");
     await page.route(pedazo("rust"), (r) => r.abort());
@@ -704,7 +725,7 @@ try {
     await ctx.setOffline(true);
     await page.reload();
     await page.locator(".code-box").waitFor();
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await page.locator(".lib-nav").getByRole("button", { name: /Rust/ }).click();
     await page.locator(".lib-head h3", { hasText: "Rust" }).waitFor();
     ok(true, "sin internet la web abre, practica y carga cualquier tema de la Biblioteca");
@@ -733,7 +754,7 @@ try {
   // 11b. frameworks: ocultos hasta ganarlos (ruta de Python dominada + el proyecto del framework)
   {
     const hidden = await open(browser, seedState({ lang: "python" }));
-    await hidden.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await hidden.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await hidden.page.locator(".library").waitFor();
     const groups = await hidden.page.locator(".lib-group-name").allTextContents();
     await hidden.page.locator(".lib-search input[type=search]").fill("fastapi dev");
@@ -749,7 +770,7 @@ try {
       projects: { p12: { ms: 60000, wpm: 30, acc: 1, ts: 1 } },
       frameworksChecked: true, // alguien que ya pasó por la revisión de la regla anterior
     }));
-    await won.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await won.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await won.page.locator(".library").waitFor();
     ok((await won.page.locator(".lib-group-name").allTextContents()).includes("Frameworks"), "con la ruta de Python y la API de recetas, aparece la sección Frameworks");
     await won.page.locator(".lib-nav").getByRole("button", { name: /FastAPI/ }).click();
@@ -763,7 +784,7 @@ try {
     const rec = { ms: 60000, wpm: 30, acc: 1, ts: 1 };
     const profile = { stage: LANGS.python.stages.length - 1, steps: {}, keys, lessons: [], totals: { n: 0, ms: 0, chars: 0, best: 0 }, score: 0 };
     const viejo = await open(browser, seedState({ lang: "python", profiles: { "python:it": profile }, projects: { p01: rec } }));
-    await viejo.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await viejo.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await viejo.page.locator(".library").waitFor();
     ok(
       (await viejo.page.locator(".lib-nav").getByRole("button", { name: /Django/ }).count()) === 1 && (await viejo.page.locator(".lib-nav").getByRole("button", { name: /FastAPI/ }).count()) === 1,
@@ -772,7 +793,7 @@ try {
     ok(Object.keys((await state(viejo.page)).frameworks).sort().join() === "django,fastapi" && (await state(viejo.page)).frameworksChecked === true, "y quedan guardados para no volver a ocultarse");
     await viejo.ctx.close();
     const nuevo = await open(browser, seedState({ lang: "python", profiles: { "python:it": profile }, projects: { p01: rec }, frameworksChecked: true }));
-    await nuevo.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await nuevo.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await nuevo.page.locator(".library").waitFor();
     ok(!(await nuevo.page.locator(".lib-group-name").allTextContents()).includes("Frameworks"), "con la revisión ya hecha, un proyecto cualquiera en Python no abre nada");
     await nuevo.ctx.close();
@@ -782,8 +803,10 @@ try {
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
     ok(page.url().endsWith("#/practica"), "la URL dice en qué pantalla estás");
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    ok(page.url().endsWith("#/biblioteca/python"), "la Biblioteca suma el tema a la URL");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    ok(page.url().endsWith("#/biblioteca"), "Aprender abre en la Portada (#/biblioteca)");
+    await page.locator(".lib-nav").getByRole("button", { name: /^Python/ }).click();
+    ok(page.url().endsWith("#/biblioteca/python"), "elegir un tema suma el tema a la URL");
     await page.locator(".lib-nav").getByRole("button", { name: /^Git/ }).click();
     await page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
     ok(page.url().endsWith("#/biblioteca/git/clase"), "y la pestaña Clase");
@@ -814,15 +837,14 @@ try {
     await page.waitForTimeout(300);
     ok(page.url().endsWith("/clase/6") && (await arriba("#clase-6")) < 120 && ((await page.locator("#clase-6 h4").textContent()) ?? "").includes((await marcada.textContent()) ?? "-"),
       "elegir una sección en el índice baja hasta ella y la URL la sigue");
-    await page.locator(".clase-pie").getByRole("button", { name: /Siguiente/ }).click();
+    await page.locator(".clase-pie").getByRole("button", { name: /Sección siguiente/ }).click();
     await page.waitForTimeout(300);
-    // arranca en el comienzo: la URL no anota ninguna sección del medio
-    ok((await page.locator(".lib-head h3").textContent()) === "JavaScript" && (await page.locator(".clase").count()) === 1 && /#\/biblioteca\/javascript\/clase(\/1)?$/.test(page.url()),
-      "al final de la clase, Siguiente abre la clase del tema que sigue en el índice");
-    // progreso de lectura: retoma en la última sección y la última queda leída al llegar al final
+    ok((await page.locator(".lib-head h3").textContent()) === "Python" && page.url().endsWith("/clase/7") && (await arriba("#clase-7")) < 120,
+      "en la clase, Sección siguiente avanza a la próxima sección del tema");
+    // progreso de lectura: la portada ofrece retomar y la clase arranca en la última sección
     const lect = await open(browser, seedState({ lang: "python", lectura: { python: { leidas: [1], ultima: 5 } } }));
-    await lect.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    await lect.page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
+    await lect.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await lect.page.locator(".lib-retomar-card", { hasText: "Python" }).click();
     const retoma = await lect.page.waitForFunction(() => location.hash.endsWith("/clase/5"), null, { timeout: 3000 }).then(() => true, () => false) && (await lect.page.locator("#clase-5").evaluate((el) => el.getBoundingClientRect().top)) < 120;
     const n = await lect.page.locator(".clase-seccion").count();
     await lect.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -914,7 +936,8 @@ try {
   // 12. practicar un ejemplo de la Biblioteca y repasarlo intercalado en las lecciones
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-nav").getByRole("button", { name: /Python/ }).click();
     const entry = page.locator(".lib-entry").first();
     const id = (await entry.getAttribute("id")) ?? "";
     await entry.locator("summary").click();
@@ -979,7 +1002,7 @@ try {
   // 13. el diálogo de práctica atrapa el foco y respeta el teclado italiano
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "javascript" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await page.locator(".lib-search input[type=search]").fill("template literals");
     await page.locator(".lib-search input[type=search]").press("Enter");
     const entry = page.locator(".lib-entry", { hasText: "Template literals" }).first();
@@ -1027,7 +1050,7 @@ try {
   // 15. ejercicios de memoria: corrección, pista, aviso leve y desbloqueo del nivel siguiente
   {
     const { page, errors, ctx } = await open(browser);
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     const inter = page.getByRole("button", { name: /^Git Intermedio/ });
     ok(await inter.isDisabled(), "el nivel Intermedio arranca bloqueado");
     await page.getByRole("button", { name: /^Git Básico/ }).click();
@@ -1064,7 +1087,7 @@ try {
   // 16. atajos de editor: Vim y VS Code con estrellas, desbloqueo y juego de Mac
   {
     const { page, errors, ctx } = await open(browser, seedState({ settings: { vscodeKeys: "pc" } }));
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     ok(await page.getByRole("button", { name: /^Vim Intermedio/ }).isDisabled(), "el nivel Intermedio de Vim arranca bloqueado");
     await page.getByRole("button", { name: /^Vim Básico/ }).click();
     const editor = page.locator(".sc-editor[tabindex]");
@@ -1112,7 +1135,7 @@ try {
 
     await page.getByRole("button", { name: "Ajustes" }).click();
     await page.getByRole("button", { name: "Mac", exact: true }).click();
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     await page.getByRole("button", { name: /^VS Code Básico/ }).click();
     ok(/mac/i.test((await page.locator(".shortcut .kicker").textContent()) ?? "") && /Alt\+↑/.test((await page.locator(".sc-use").textContent()) ?? ""), "con Mac elegido, el ejercicio usa ese juego de atajos");
     ok(errors.length === 0, `atajos sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
@@ -1143,7 +1166,8 @@ try {
       if (examen) await page.getByRole("button", { name: "Responder", exact: true }).click();
     };
 
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.locator(".iv").waitFor();
 
     // banco
@@ -1192,7 +1216,7 @@ try {
     ok(/^1[45]:\d\d$/.test(((await page.locator(".iv-timer").textContent()) ?? "").trim()), "el reloj arranca en 15 minutos");
     ok((await page.locator(".iv-q .iv-tag").first().textContent()) === "Conducta y trabajo en equipo", "la entrevista abre con una pregunta de conducta");
     ok((await page.getByRole("tab").count()) === 0, "durante la entrevista no hay pestañas para distraerse");
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     ok(await page.getByText("¿Salir de la entrevista?").isVisible(), "salir a mitad de la entrevista pide confirmar");
     await page.getByRole("button", { name: "Seguir con la entrevista" }).click();
     ok(await page.locator(".iv-live").isVisible(), "seguir con la entrevista no la pierde");
@@ -1228,7 +1252,8 @@ try {
     // persistencia (el guardado va con retraso: se espera a que estén las dos antes de recargar)
     for (let i = 0; i < 50 && Object.keys((await state(page)).interviews).length < 2; i++) await page.waitForTimeout(100);
     await page.reload();
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.getByRole("tab", { name: "Entrevista simulada" }).click();
     await page.locator(".iv-history li").first().waitFor();
     ok((await page.locator(".iv-history li").count()) === 2, "las entrevistas guardadas siguen después de recargar");
@@ -1239,7 +1264,8 @@ try {
   // 17b. el reloj termina la entrevista solo y lo no respondido cuenta como no respondido
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }), { clock: true });
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.getByRole("button", { name: "Empezar la entrevista" }).click();
     await page.locator(".iv-live").waitFor();
     await page.clock.fastForward("16:00");
@@ -1248,6 +1274,31 @@ try {
     const recs = Object.values((await state(page)).interviews) as { ok: number; total: number; ms: number }[];
     ok(recs.length === 1 && recs[0].total === 8 && recs[0].ms <= 15 * 60_000, "la entrevista cortada por el reloj se guarda con el tiempo límite");
     ok(errors.length === 0, `reloj de la entrevista sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 18. Hoy (sesión guiada) y enlaces entre clases de la Biblioteca
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".today").waitFor();
+    ok(page.url().endsWith("#/hoy") && (await page.locator(".hoy-card").count()) === 4, "Hoy abre con los 4 pasos encadenados");
+    await page.getByRole("group", { name: "Duración de la sesión" }).getByRole("button", { name: "10 min" }).click();
+    await page.locator(".hoy-card").first().getByRole("button", { name: "Marcar hecho" }).click();
+    ok((await page.locator(".hoy-resumen").textContent())?.includes("1 / 4") === true && (await page.locator(".hoy-card").first().getByRole("button", { name: /Hecho/ }).count()) === 1,
+      "cambiar duración y marcar un paso como hecho actualiza el resumen");
+    await page.locator(".hoy-card").nth(2).getByRole("button", { name: /Abrir clase|Seguir leyendo/ }).click();
+    await page.locator(".clase").waitFor();
+    ok((await page.locator(".lib-head h3").textContent()) === "Python", "desde Hoy el paso de Entender abre directo la clase");
+
+    await page.locator(".lib-nav").getByRole("button", { name: /^Git/ }).click();
+    await page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
+    await page.locator(".clase-relacionados").waitFor();
+    ok((await page.locator(".clase-relacionados").getByRole("button", { name: /Linux/ }).count()) === 1, "la clase de Git sugiere Linux en 'Antes conviene ver'");
+    await page.locator(".clase-relacionados").getByRole("button", { name: /Linux/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Linux" }).waitFor();
+    ok(page.url().includes("#/biblioteca/linux"), "tocar un chip relacionado abre ese tema");
+    ok(errors.length === 0, `Hoy y enlaces de clase sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
 } finally {

@@ -208,3 +208,53 @@
   .lib-search kbd { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .lib-entry { transition: none; } }
+
+/* ── portada, mapa de temas y navegación conectada ── */
+.lib-home-btn { font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 9px; margin-bottom: 4px; }
+.lib-portada { display: flex; flex-direction: column; gap: 22px; }
+.lib-portada-hero { padding: 18px 20px; background: var(--panel2); border: 1px solid var(--line2); border-left: 4px solid var(--cyan); }
+.lib-portada-hero h3 { margin: 6px 0 6px; font-family: var(--brand); font-size: 26px; color: var(--strong); }
+.lib-portada-hero p { margin: 0; color: var(--text2); font-size: 15.5px; line-height: 1.5; max-width: 66ch; }
+.lib-retomar h4, .lib-mapa-head h4 { margin: 0 0 10px; font-family: var(--brand); font-size: 18px; color: var(--strong); letter-spacing: 0.4px; }
+.lib-retomar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.lib-retomar-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line2); border-left: 3px solid var(--lc, var(--cyan)); color: var(--text);
+}
+.lib-retomar-card:hover { border-color: var(--lc, var(--cyan)); background: var(--cyan-soft); }
+.lib-retomar-top { display: flex; align-items: center; gap: 10px; }
+.lib-retomar-top strong { color: var(--strong); font-size: 15px; }
+.lib-retomar-meta { font-size: 13px; color: var(--muted); }
+.lib-mapa-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.lib-mapa-sub { font-size: 13.5px; color: var(--muted); }
+.lib-mapa-tramos { display: flex; flex-direction: column; gap: 14px; }
+.lib-mapa-tramo { padding: 14px 16px; background: var(--panel2); border: 1px solid var(--line); }
+.lib-mapa-tramo-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 10px; }
+.lib-mapa-tramo-head strong { font-family: var(--mono); font-size: 13px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--cyan); }
+.lib-mapa-tramo-head span { font-size: 13.5px; color: var(--muted); }
+.lib-mapa-nodos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.lib-mapa-nodo {
+  display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; text-align: left; cursor: pointer;
+  background: var(--input-bg); border: 1px solid var(--line); color: var(--text);
+  transition: border-color 0.15s, background 0.15s;
+}
+.lib-mapa-nodo:hover, .lib-mapa-nodo:focus-visible { border-color: var(--lc, var(--cyan)); background: color-mix(in srgb, var(--lc, var(--cyan)) 10%, var(--input-bg)); outline: none; }
+.lib-mapa-nodo.iniciado { border-left: 3px solid var(--green); }
+.lib-mapa-nodo-top { display: flex; align-items: center; gap: 8px; }
+.lib-mapa-nodo-nm { font-size: 14.5px; font-weight: 600; color: var(--strong); }
+.lib-mapa-check { margin-left: auto; color: var(--green); font-size: 13px; font-weight: 700; }
+.lib-mapa-sig { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-mapa-locked { margin: 0; font-size: 14px; color: var(--muted); }
+.clase-relacionados {
+  margin-top: 26px; padding: 14px 16px; max-width: 760px; background: var(--panel2);
+  border: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px;
+}
+.clase-rel-grupo { display: flex; flex-direction: column; gap: 6px; }
+.clase-rel-label { font-family: var(--mono); font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.clase-rel-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.clase-rel-chip {
+  padding: 5px 11px; background: var(--input-bg); border: 1px solid var(--line2); color: var(--text);
+  font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.clase-rel-chip:hover { border-color: var(--cyan); color: var(--cyan); }
+.clase-rel-chip.siguiente { border-color: color-mix(in srgb, var(--cyan) 50%, var(--line2)); color: var(--cyan); }

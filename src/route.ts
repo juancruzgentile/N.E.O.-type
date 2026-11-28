@@ -3,7 +3,7 @@
 import type { View } from "./types";
 
 const SLUG: Record<View, string> = {
-  languages: "lenguajes", practice: "practica", routes: "rutas", stats: "estadisticas", challenges: "desafios",
+  today: "hoy", languages: "lenguajes", practice: "practica", routes: "rutas", stats: "estadisticas", challenges: "desafios",
   library: "biblioteca", interview: "entrevista", achievements: "logros", settings: "ajustes",
 };
 

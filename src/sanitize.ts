@@ -4,7 +4,7 @@
 // (__proto__, constructor), meter URLs externas ni valores que rompan la interfaz.
 
 import type {
-  AppState, ChallengeRecord, DbEngineId, DistroId, ErrorMode, InterviewRecord, KeyStat, LangId, LayoutId, LearnedKey, LessonResult, Mode,
+  AppState, ChallengeRecord, DbEngineId, DistroId, DuracionHoy, ErrorMode, InterviewRecord, KeyStat, LangId, LayoutId, LearnedKey, LessonResult, Mode,
   Profile, ProjectRecord, ReviewItem, Settings, ShortcutRecord, StepStat, ThemeId, Totals,
 } from "./types";
 import { totalsOf } from "./engine/totals";
@@ -280,6 +280,16 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
     const leidas = Array.isArray(v.leidas) ? [...new Set(v.leidas.filter((x): x is number => Number.isInteger(x) && x >= 1 && x <= 200))].sort((a, b) => a - b) : [];
     lectura[k] = { leidas, ultima: int(v.ultima, 1, 200, 1) };
   }
+  const duracionesHoy: readonly DuracionHoy[] = [10, 20, 30];
+  const hoy: AppState["hoy"] = {};
+  for (const [k, v] of entries(r.hoy, /^\d{4}-\d{2}-\d{2}$/, 400)) {
+    if (!isObj(v)) continue;
+    const minutos = duracionesHoy.includes(v.minutos as DuracionHoy) ? (v.minutos as DuracionHoy) : 20;
+    const hechos = Array.isArray(v.hechos)
+      ? [...new Set(v.hechos.filter((h): h is string => typeof h === "string" && /^[a-z0-9-]{2,40}$/.test(h)))].slice(0, 12)
+      : [];
+    hoy[k] = { minutos, hechos };
+  }
   const achievements: Record<string, number> = {};
   for (const [k, v] of entries(r.achievements, /^[a-z0-9]{1,24}$/, 100)) achievements[k] = num(v, 0, 8.64e15, 0);
 
@@ -301,5 +311,6 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
     frameworks,
     frameworksChecked: bool(r.frameworksChecked, false),
     lectura,
+    hoy,
   };
 }

@@ -6,6 +6,9 @@ y el versionado sigue [SemVer](https://semver.org/lang/es/).
 ## [Sin publicar]
 
 ### Agregado
+- Navegación reorganizada en 5 zonas (`Hoy`, `Entrenar`, `Aprender`, `Resolver`, `Progreso`) más `Ajustes`, con barra contextual de subsecciones para pasar rápido entre vistas relacionadas sin sobrecargar el menú lateral.
+- Nueva vista **Hoy** (`#/hoy`) con sesión diaria guiada de 10, 20 o 30 minutos (`Tipear → Repasar → Entender → Resolver`), resumen de avance del día y marcado por paso.
+- En la **Biblioteca** (`Aprender`), nueva **Portada y mapa de temas** (`#/biblioteca`) con tarjetas para retomar clases empezadas donde las dejaste, chips **"Antes conviene ver / Para seguir"** al final de cada clase y botones **Sección anterior / Sección siguiente** para recorrer una clase sin salir del tema.
 - Antes de importar un progreso se baja sola una copia del que tenés, por si querés volver atrás. En la web, Ajustes explica cómo traer el progreso de `NeonType.html`.
 - Versión **web** además de `NeonType.html`: se puede instalar, anda sin internet y cada tema de la Biblioteca se baja recién al abrirlo. Cuando sale una versión nueva avisa y se aplica recién cuando tocás Actualizar; tu progreso queda igual.
 - La pantalla y el tema de la Biblioteca quedan en la URL (por ejemplo `#/biblioteca/git/clase`): el botón Atrás del navegador vuelve al tema o a la pantalla anterior, al recargar no perdés el lugar y se puede guardar el link a un tema. Con un proyecto o una entrevista a medias, Atrás pregunta antes de salir, igual que el menú.

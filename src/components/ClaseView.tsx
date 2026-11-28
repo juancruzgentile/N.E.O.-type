@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { LangId, Lectura } from "../types";
+import type { EnlaceTema } from "../library/mapa";
 import { tramos } from "../library/marcas";
 import type { Captura, CapturaTramo, Clase } from "../library/types";
 import { ClaseDiagrama } from "../anim";
@@ -56,9 +57,11 @@ function CapturaVista({ c }: { c: Captura }) {
  * `irA` (1, 2…) es la sección a la que hay que llevar al lector, por ejemplo al abrir un enlace; si no viene,
  * arranca en la última que leíste. Una sección queda leída cuando llegás a su final.
  */
-export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura }: {
+export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura, relacionados, onOpenTopic }: {
   clase: Clase; hl: LangId; color: string; base: string; irA?: number;
   lectura?: Lectura; onLectura: (cambio: (antes: Lectura) => Lectura) => void;
+  relacionados?: { antes: EnlaceTema[]; despues: EnlaceTema[] };
+  onOpenTopic?: (id: string, openClase: boolean) => void;
 }) {
   const [actual, setActual] = useState(0);
   const [abierto, setAbierto] = useState(false);
@@ -67,6 +70,7 @@ export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura }: {
 
   const ir = (i: number) => {
     setAbierto(false);
+    setActual(i);
     raiz.current?.querySelector(`#clase-${i + 1}`)?.scrollIntoView({ block: "start" });
   };
   const leidas = (lectura?.leidas ?? []).filter((x) => x <= n);
@@ -163,6 +167,50 @@ export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura }: {
           {clase.fuentes.map((f) => <span key={f.url}>Fuente: <a href={f.url} target="_blank" rel="noopener noreferrer">{f.texto}</a></span>)}
           {clase.revisada && <span>Revisada: {fechaLarga(clase.revisada)}</span>}
         </p>
+      )}
+      {relacionados && (relacionados.antes.length > 0 || relacionados.despues.length > 0) && onOpenTopic && (
+        <aside className="clase-relacionados" aria-label="Temas conectados">
+          {relacionados.antes.length > 0 && (
+            <div className="clase-rel-grupo">
+              <span className="clase-rel-label">Antes conviene ver</span>
+              <div className="clase-rel-chips">
+                {relacionados.antes.map((x) => (
+                  <button key={x.tema.id} type="button" className="clase-rel-chip" onClick={() => onOpenTopic(x.tema.id, !!x.tema.clase)} title={x.porQue}>
+                    {x.tema.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {relacionados.despues.length > 0 && (
+            <div className="clase-rel-grupo">
+              <span className="clase-rel-label">Para seguir</span>
+              <div className="clase-rel-chips">
+                {relacionados.despues.map((x) => (
+                  <button key={x.tema.id} type="button" className="clase-rel-chip siguiente" onClick={() => onOpenTopic(x.tema.id, !!x.tema.clase)} title={x.porQue}>
+                    {x.tema.name} →
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
+      {n > 1 && (
+        <nav className="clase-pie" aria-label="Secciones de la clase">
+          {actual > 0 && (
+            <button type="button" className="clase-vecino" onClick={() => ir(actual - 1)}>
+              <span>← Sección anterior</span>
+              {clase.secciones[actual - 1].heading}
+            </button>
+          )}
+          {actual < n - 1 && (
+            <button type="button" className="clase-vecino siguiente" onClick={() => ir(actual + 1)}>
+              <span>Sección siguiente →</span>
+              {clase.secciones[actual + 1].heading}
+            </button>
+          )}
+        </nav>
       )}
       <div className="clase-fin" data-n={n} aria-hidden="true" />
     </div>

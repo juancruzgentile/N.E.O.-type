@@ -7,10 +7,10 @@ export type MenuDest = "continue" | View;
 
 const MENU: { dest: MenuDest; label: string; hint: string }[] = [
   { dest: "continue", label: "Continuar", hint: "Seguí donde lo dejaste" },
-  { dest: "languages", label: "Lenguajes", hint: "Elegí qué practicar" },
-  { dest: "challenges", label: "Desafíos y proyectos", hint: "Sprints, precisión y proyectos completos" },
-  { dest: "library", label: "Biblioteca", hint: "Comandos y métodos de trabajo de cada lenguaje" },
-  { dest: "interview", label: "Entrevistas", hint: "Preguntas, práctica y entrevistas simuladas" },
+  { dest: "today", label: "Sesión de hoy", hint: "Plan guiado de 10, 20 o 30 minutos" },
+  { dest: "languages", label: "Entrenar · Lenguajes", hint: "Elegí qué lenguaje o ruta practicar" },
+  { dest: "challenges", label: "Resolver · Desafíos y proyectos", hint: "Sprints, memoria y proyectos reales" },
+  { dest: "library", label: "Aprender · Biblioteca", hint: "Clases, mapa de temas y referencia rápida" },
   { dest: "settings", label: "Ajustes", hint: "Teclado, tema y copia de seguridad" },
 ];
 

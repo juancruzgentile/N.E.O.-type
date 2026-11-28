@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, LangId } from "../types";
-import { GROUPS, SOON } from "../library/grupos";
+import { SOON } from "../library/grupos";
+import { relacionadosDe } from "../library/mapa";
 import { temasVisibles } from "../library/unlock";
 import { cargarTema, temaCargado } from "../library/carga";
 import { type Hit, entryId, search } from "../library/search";
@@ -11,6 +12,7 @@ import { EntryPractice } from "./EntryPractice";
 import { EntryCard, LibReferencia } from "./LibReferencia";
 import { LibCabecera } from "./LibCabecera";
 import { LibIndice, type Selection } from "./LibIndice";
+import { LibPortada } from "./LibPortada";
 import { tabKeys } from "./tabs";
 import { findEntry } from "../review/review";
 import { readHash, viewHash, writeHash } from "../route";
@@ -19,24 +21,26 @@ interface Props {
   lang: LangId | null;
   state: AppState;
   update: (fn: (s: AppState) => AppState) => void;
+  dest?: { id: string; clase?: boolean } | null;
+  onConsumeDest?: () => void;
 }
 
-export function LibraryView({ lang, state, update }: Props) {
+export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
   // los frameworks solo aparecen (también en la búsqueda) una vez ganados
   const TOPICS = useMemo(() => temasVisibles(state), [state]);
   const totalEntries = TOPICS.reduce((n, t) => n + t.entradas, 0);
-  const initial = TOPICS.find((t) => t.id === lang)?.id ?? TOPICS[0].id;
   // el tema y la pestaña vienen del hash si es un tema visible (#/biblioteca/git/clase)
   // y la sección de la clase, si viene (#/biblioteca/git/clase/3); ClaseView revisa que exista
   const fromHash = (): { sel: Selection; clase: boolean; seccion?: number } | null => {
     const { view, rest: [id, tab, n] } = readHash();
     if (view !== "library") return null;
+    if (!id) return { sel: { kind: "home" }, clase: false };
     if (id === "proximamente") return { sel: { kind: "soon" }, clase: false };
     const t = TOPICS.find((x) => x.id === id);
     const clase = tab === "clase" && !!t?.clase;
     return t ? { sel: { kind: "topic", id: t.id }, clase, seccion: clase && /^\d{1,3}$/.test(n ?? "") ? Number(n) : undefined } : null;
   };
-  const [sel, setSel] = useState<Selection>(() => fromHash()?.sel ?? { kind: "topic", id: initial });
+  const [sel, setSel] = useState<Selection>(() => fromHash()?.sel ?? { kind: "home" });
   const [claseOpen, setClaseOpen] = useState(() => fromHash()?.clase ?? false);
   const [irA, setIrA] = useState(() => fromHash()?.seccion);
   const [query, setQuery] = useState("");
@@ -48,6 +52,20 @@ export function LibraryView({ lang, state, update }: Props) {
   const practicing = practice ? findEntry(practice) : null;
   const inputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!dest) return;
+    const t = TOPICS.find((x) => x.id === dest.id);
+    if (t) {
+      setQuery("");
+      setLevel("all");
+      setCat("");
+      setSel({ kind: "topic", id: t.id });
+      setClaseOpen(!!dest.clase && !!t.clase);
+      setIrA(undefined);
+    }
+    onConsumeDest?.();
+  }, [dest, TOPICS, onConsumeDest]);
 
   // el tema abierto se carga recién ahora; la búsqueda necesita todos los visibles
   const q = query.trim();
@@ -78,9 +96,13 @@ export function LibraryView({ lang, state, update }: Props) {
   );
 
   useEffect(() => {
-    const h = sel.kind === "soon" ? viewHash("library", "proximamente") : viewHash("library", sel.id, ...(claseOpen ? ["clase"] : []));
+    const h = sel.kind === "home"
+      ? viewHash("library")
+      : sel.kind === "soon"
+        ? viewHash("library", "proximamente")
+        : viewHash("library", sel.id, ...(claseOpen ? ["clase"] : []));
     // la clase ya anota su sección (…/clase/3): no se pisa
-    if (!(claseOpen && location.hash.startsWith(h + "/"))) writeHash(h);
+    if (!(sel.kind === "topic" && claseOpen && location.hash.startsWith(h + "/"))) writeHash(h);
   }, [sel, claseOpen]);
   useEffect(() => {
     const onHash = () => {
@@ -89,7 +111,6 @@ export function LibraryView({ lang, state, update }: Props) {
       setPractice(null);
       setQuery("");
       setLevel("all");
-    setCat("");
       setCat("");
       setSel(h.sel);
       setClaseOpen(h.clase);
@@ -124,26 +145,12 @@ export function LibraryView({ lang, state, update }: Props) {
     return () => clearTimeout(t);
   }, [flash]);
 
-  const openTopic = (id: string) => {
+  const openTopic = (id: string, openClase = false) => {
+    contentRef.current?.scrollIntoView({ block: "start", behavior: openClase ? "auto" : "smooth" });
     setSel({ kind: "topic", id });
     setLevel("all");
     setCat("");
-    setClaseOpen(false);
-    setIrA(undefined);
-    contentRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  };
-
-  // anterior y siguiente en el orden del índice; si el tema tiene clase, abre la clase
-  const orden = GROUPS.flatMap((g) => TOPICS.filter((t) => t.group === g));
-  const vecinos = ficha ? [orden[orden.indexOf(ficha) - 1], orden[orden.indexOf(ficha) + 1]] : [];
-  // salta de una al comienzo (sin animar) antes de mostrar el tema nuevo: así la clase nueva no aparece a mitad de
-  // página ni se recorre entera al subir
-  const openVecino = (t: (typeof TOPICS)[number]) => {
-    contentRef.current?.scrollIntoView({ block: "start" });
-    setSel({ kind: "topic", id: t.id });
-    setLevel("all");
-    setCat("");
-    setClaseOpen(!!t.clase);
+    setClaseOpen(openClase);
     setIrA(undefined);
   };
 
@@ -210,6 +217,12 @@ export function LibraryView({ lang, state, update }: Props) {
             const c = s.settings.libCerrados;
             return { ...s, settings: { ...s.settings, libCerrados: c.includes(g) ? c.filter((x) => x !== g) : [...c, g] } };
           })}
+          onHome={() => {
+            setQuery("");
+            setSel({ kind: "home" });
+            setClaseOpen(false);
+            setIrA(undefined);
+          }}
           onTopic={(id) => {
             setQuery("");
             openTopic(id);
@@ -231,6 +244,8 @@ export function LibraryView({ lang, state, update }: Props) {
                 {hits.map((h) => card(h.topic, h.entry, { showTopic: true, onOpenTopic: () => openHit(h) }))}
               </div>
             </>
+          ) : sel.kind === "home" ? (
+            <LibPortada topics={TOPICS} lectura={state.lectura} onOpenTopic={(id, cl) => openTopic(id, !!cl)} />
           ) : sel.kind === "soon" ? (
             <>
               <div className="lib-head">
@@ -269,21 +284,22 @@ export function LibraryView({ lang, state, update }: Props) {
 
               <div {...(topic.clase && { id: "lib-vista", role: "tabpanel", "aria-labelledby": claseOpen ? "lib-tab-clase" : "lib-tab-ref" })}>
               {topic.clase && claseOpen ? (
-                <>
-                  <ClaseView key={topic.id} clase={topic.clase} hl={topic.hl} color={topic.color} base={viewHash("library", topic.id, "clase")} irA={irA}
-                    lectura={state.lectura[topic.id]} onLectura={(cambio) => update((s) => {
-                      const antes = s.lectura[topic.id] ?? { leidas: [], ultima: 1 };
-                      const l = cambio(antes);
-                      return JSON.stringify(l) === JSON.stringify(antes) ? s : { ...s, lectura: { ...s.lectura, [topic.id]: l } };
-                    })} />
-                  <nav className="clase-pie" aria-label="Otros temas">
-                    {vecinos.map((t, i) => t && (
-                      <button key={t.id} className={`clase-vecino ${i ? "siguiente" : ""}`} onClick={() => openVecino(t)}>
-                        <span>{i ? "Siguiente" : "Anterior"}</span> {t.name}
-                      </button>
-                    ))}
-                  </nav>
-                </>
+                <ClaseView
+                  key={topic.id}
+                  clase={topic.clase}
+                  hl={topic.hl}
+                  color={topic.color}
+                  base={viewHash("library", topic.id, "clase")}
+                  irA={irA}
+                  lectura={state.lectura[topic.id]}
+                  onLectura={(cambio) => update((s) => {
+                    const antes = s.lectura[topic.id] ?? { leidas: [], ultima: 1 };
+                    const l = cambio(antes);
+                    return JSON.stringify(l) === JSON.stringify(antes) ? s : { ...s, lectura: { ...s.lectura, [topic.id]: l } };
+                  })}
+                  relacionados={relacionadosDe(topic.id, TOPICS)}
+                  onOpenTopic={(id, cl) => openTopic(id, cl)}
+                />
               ) : (
                 <LibReferencia topic={topic} level={level} onLevel={setLevel} cat={cat} onCat={setCat} inReview={inReview} card={(e) => card(topic, e, { flash: flash === entryId(topic, e), compacta: true })} />
               )}

@@ -1,18 +1,26 @@
 import { GROUPS, SOON } from "../library/grupos";
 import type { TemaCatalogo } from "../library/types";
-import { IconChevron } from "./icons";
+import { IconBook, IconChevron } from "./icons";
 import { TopicBadge } from "./TopicBadge";
 
-export type Selection = { kind: "topic"; id: string } | { kind: "soon" };
+export type Selection = { kind: "home" } | { kind: "topic"; id: string } | { kind: "soon" };
 
-/** Índice de la Biblioteca: los temas por grupo y la sección de próximamente. Los grupos se pliegan, salvo el del tema abierto. */
-export function LibIndice({ topics, sel, searching, cerrados, onToggle, onTopic, onSoon }: {
+/** Índice de la Biblioteca: portada con mapa, temas por grupo y próximamente. */
+export function LibIndice({ topics, sel, searching, cerrados, onToggle, onHome, onTopic, onSoon }: {
   topics: TemaCatalogo[]; sel: Selection; searching: boolean; cerrados: string[]; onToggle: (grupo: string) => void;
-  onTopic: (id: string) => void; onSoon: () => void;
+  onHome: () => void; onTopic: (id: string) => void; onSoon: () => void;
 }) {
   const actual = sel.kind === "topic" ? topics.find((t) => t.id === sel.id)?.group : undefined;
   return (
     <nav className="lib-nav" aria-label="Temas de la biblioteca">
+      <button
+        className={`lib-home-btn ${sel.kind === "home" && !searching ? "on" : ""}`}
+        aria-current={sel.kind === "home" && !searching ? "page" : undefined}
+        onClick={onHome}
+      >
+        <IconBook size={18} />
+        <span>Portada y mapa</span>
+      </button>
       {GROUPS.filter((g) => topics.some((t) => t.group === g)).map((g) => {
         const abierto = g === actual || !cerrados.includes(g);
         const temas = topics.filter((t) => t.group === g);

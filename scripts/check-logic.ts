@@ -20,12 +20,15 @@ import { KeyLearner, LAYOUTS, comboMap, comboText, isTypeable, layoutFor, readKe
 import type { AppState, KeyStat, LessonResult, Profile } from "../src/types";
 import { TypingSession } from "../src/engine/session";
 import { SOON, TOPICS } from "../src/library/index";
+import { CATALOGO } from "../src/library/catalogo.gen";
+import { MAPA_CONEXIONES, MAPA_TRAMOS, relacionadosDe } from "../src/library/mapa";
 import { frameworkUnlocked, frameworksToGrant, routeDone } from "../src/library/unlock";
 import { ALL_TOPICS } from "../src/library/contenido";
 import { temasVisibles } from "../src/library/unlock";
 import { cargarTema } from "../src/library/carga";
 import { FRAMEWORKS } from "../src/library/frameworks";
 import { entryId, normalize, search } from "../src/library/search";
+import { planDeHoy } from "../src/engine/hoy";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -754,6 +757,53 @@ for (const [lang, code] of [
   const otros = { ...base, interviews: { i1762300000999: { ...rec, ts: 1762300000999 } } };
   const unidos = mergeStates(base, unos, otros);
   ok(Object.keys(unidos.interviews).length === 2, "dos ventanas que terminan una entrevista cada una no se pisan");
+}
+
+// ── mapa de temas y sesión Hoy ──
+{
+  const idsCatalogo = new Set(CATALOGO.map((t) => t.id));
+  const pares = MAPA_CONEXIONES.map((c) => `${c.de}->${c.a}`);
+  ok(
+    MAPA_CONEXIONES.every((c) => idsCatalogo.has(c.de) && idsCatalogo.has(c.a) && c.de !== c.a) && new Set(pares).size === pares.length,
+    "mapa de temas: todas las conexiones apuntan a temas del catálogo sin lazos ni duplicados",
+  );
+  ok(
+    MAPA_TRAMOS.every((tr) => tr.ids.every((id) => idsCatalogo.has(id))),
+    "mapa de temas: cada tramo referencia temas existentes en el catálogo",
+  );
+  const visSinFw = temasVisibles(initialState());
+  const relApisSinFw = relacionadosDe("apis", visSinFw);
+  ok(
+    relApisSinFw.antes.some((x) => x.tema.id === "web-http") && relApisSinFw.despues.length === 0,
+    "relacionados: antes incluye requisitos visibles y oculta frameworks bloqueados",
+  );
+  const visConFast = temasVisibles({ ...initialState(), frameworks: { fastapi: 1 }, frameworksChecked: true });
+  ok(
+    relacionadosDe("python", visConFast).despues.some((x) => x.tema.id === "fastapi"),
+    "relacionados: cuando se desbloquea un framework, aparece como siguiente paso del lenguaje",
+  );
+
+  const dia = "2026-11-28";
+  const sinLang = planDeHoy(initialState(), dia);
+  ok(
+    sinLang.minutos === 20 && sinLang.pasos.length === 4 && sinLang.pasos[0].view === "languages",
+    "Hoy: sin lenguaje elegido, el paso 1 sugiere elegir lenguaje",
+  );
+  const conLang = planDeHoy({ ...initialState(), lang: "python" }, dia, 10);
+  ok(
+    conLang.minutos === 10 && conLang.pasos[0].view === "practice" && conLang.pasos[2].topicId === "python",
+    "Hoy: con lenguaje elegido, apunta a Práctica y sugiere su clase",
+  );
+  const conRepaso = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    review: { "lib-python-variables": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+    hoy: { [dia]: { minutos: 30, hechos: ["calentamiento", "nuevo"] } },
+  }, dia);
+  ok(
+    conRepaso.minutos === 30 && conRepaso.hechos === 2 && conRepaso.pasos[0].hecho && !conRepaso.pasos[1].hecho && /Repaso espaciado/.test(conRepaso.pasos[1].titulo),
+    "Hoy: conserva duración/marcados del día y prioriza repaso pendiente",
+  );
 }
 
 console.log(failed ? `\n${failed} test(s) fallaron` : "\nTodos los tests de lógica pasaron");
