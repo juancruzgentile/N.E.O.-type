@@ -2,6 +2,7 @@
 // Uso: npm run test:security (requiere haber corrido npm run build).
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { MAX_AVATAR_CHARS, safeAvatar, sanitizeState } from "../src/sanitize";
 import { initialState } from "../src/store";
 import { stageCount } from "../src/data/curriculum";
@@ -220,7 +221,16 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
   );
   const st401 = clean({ version: 1, hoy: mucho });
   const keys401 = Object.keys(st401.hoy);
-  ok(keys401.length === 400 && !keys401.includes("2025-01-01") && keys401.includes("2026-02-05"), "M3: al superar 400 días en hoy se conservan los 400 más recientes");
+  const muchoConNulos = {
+    ...mucho,
+    "2026-12-30": "mal",
+    "2026-12-31": null,
+  };
+  const stConNulos = clean({ version: 1, hoy: muchoConNulos });
+  ok(
+    Object.keys(stConNulos.hoy).length === 400 && !("2025-01-01" in stConNulos.hoy) && !("2026-12-31" in stConNulos.hoy),
+    "M3: valores nulos o inválidos en fechas recientes no desplazan registros válidos de hoy",
+  );
 
   const fakePasos = JSON.stringify(Array.from({ length: 12 }, (_, i) => `falso-${i}`).concat(["calentamiento", "memoria"]));
   const st = clean(JSON.parse(`{
@@ -295,8 +305,37 @@ if (web) {
   ok([...web.matchAll(/\b(?:src|href)="([^"]+)"/g)].every((m) => m[1].startsWith("./") || m[1].startsWith("data:image/svg+xml,")), "la web solo carga archivos propios");
   const sw = readFileSync("dist-web/sw.js", "utf8");
   ok(/origin !== location\.origin\) return;/.test(sw) && !/https?:\/\//.test(sw) && !/localStorage|indexedDB/.test(sw), "el service worker solo atiende el mismo sitio y no toca el progreso");
-  ok(/PREFIJO = "neo:" \+ SCOPE/.test(sw) && /!url\.pathname\.startsWith\(SCOPE\)/.test(sw), "M11: el service worker aísla caché y solicitudes por ámbito de instalación");
+  ok(/PREFIJO = "neo:" \+ encodeURIComponent\(SCOPE\) \+ ":"/.test(sw) && /!url\.pathname\.startsWith\(SCOPE\)/.test(sw), "M11: el service worker delimita por ámbito codificado sin colisiones entre prefijos");
   ok(/CORE = /.test(sw) && !/"assets\/rust-[^"]+"/.test(sw.split("const TEMAS")[0]), "M10: la primera instalación de la PWA precachea solo el núcleo sin forzar temas");
+  // Simula activación del SW en /app/ junto a un ámbito anidado /app/:sub/ y otro hermano /otro/
+  {
+    const handlers: Record<string, (e: { waitUntil: (p: Promise<unknown>) => void }) => void> = {};
+    const keys = [
+      "neo:%2Fapp%2F:0.0.1-old",
+      "neo:%2Fapp%2F%3Asub%2F:1.0.0-abc",
+      "neo:%2Fotro%2F:1.0.0-def",
+    ];
+    const deleted: string[] = [];
+    const cachesMock = {
+      keys: async () => [...keys],
+      delete: async (k: string) => { deleted.push(k); return true; },
+      open: async () => ({ addAll: async () => {}, match: async () => undefined, put: async () => {} }),
+    };
+    const selfMock = {
+      location: { href: "https://ejemplo.local/app/sw.js", origin: "https://ejemplo.local" },
+      addEventListener: (ev: string, fn: (e: { waitUntil: (p: Promise<unknown>) => void }) => void) => { handlers[ev] = fn; },
+      clients: { claim: async () => {} },
+      skipWaiting: async () => {},
+    };
+    runInNewContext(sw, { self: selfMock, location: selfMock.location, caches: cachesMock, URL, Promise, fetch: async () => new Response("") });
+    let pending: Promise<unknown> = Promise.resolve();
+    handlers.activate?.({ waitUntil: (p) => { pending = p; } });
+    await pending;
+    ok(
+      deleted.length === 1 && deleted[0] === "neo:%2Fapp%2F:0.0.1-old",
+      "M11: activate borra solo cachés viejas de /app/ y conserva ámbitos anidados (/app/:sub/) y hermanos",
+    );
+  }
   const registro = readFileSync("src/web.ts", "utf8");
   ok(/createPolicy\("neo-sw"/.test(registro) && /if \(u !== "\.\/sw\.js"\) throw/.test(registro), "la política de Trusted Types de la web solo deja pasar ./sw.js");
 }

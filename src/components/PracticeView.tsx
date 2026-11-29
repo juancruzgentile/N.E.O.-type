@@ -12,6 +12,7 @@ import {
 } from "../engine/stats";
 import { getProfile, profileKey, streakDays, today } from "../store";
 import { PASS_ACC, cargarRepaso, grade, pickDue, reviewLesson, whenText } from "../review/review";
+import { temasVisibles } from "../library/unlock";
 import { sound } from "../sound";
 import { CodeView } from "./CodeView";
 import { FINGER_COLORS, Keyboard } from "./Keyboard";
@@ -63,10 +64,13 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
     [lang, settings.layout, settings.excludeMissing, settings.minSamples, settings.targetWpm, settings.minAccuracy, settings.distro, settings.dbEngine, mode],
   );
 
-  // repaso intercalado: cada 2 a 4 lecciones, si hay algo de la Biblioteca que toca hoy
+  // repaso intercalado: cada 2 a 4 lecciones, si hay algo visible de la Biblioteca que toca hoy
+  const visibleTopics = useMemo(() => new Set(temasVisibles(state).map((t) => t.id)), [state]);
+  const visibleTopicsRef = useRef(visibleTopics);
+  visibleTopicsRef.current = visibleTopics;
   const reviewRef = useRef(state.review);
   reviewRef.current = state.review;
-  useEffect(() => void cargarRepaso(reviewRef.current, today()), []);
+  useEffect(() => void cargarRepaso(reviewRef.current, today(), visibleTopicsRef.current), []);
   const sinceReview = useRef(0);
   const reviewGap = useRef(2 + Math.floor(rng.current() * 3));
   const nextLesson = useCallback(
@@ -79,7 +83,11 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
           const kb = st.excludeMissing ? layoutFor(st) : null;
           const skip: string[] = [];
           let rl: Lesson | null = null;
-          for (let id = pickDue(reviewRef.current, lang, today()); id && !rl; id = pickDue(reviewRef.current, lang, today(), skip)) {
+          for (
+            let id = pickDue(reviewRef.current, lang, today(), skip, visibleTopicsRef.current);
+            id && !rl;
+            id = pickDue(reviewRef.current, lang, today(), skip, visibleTopicsRef.current)
+          ) {
             rl = reviewLesson(id, kb);
             skip.push(id);
           }
@@ -97,6 +105,7 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
 
   const [lesson, setLesson] = useState<Lesson>(() => make(profile));
   const [reviewNote, setReviewNote] = useState<string | null>(null);
+  const [loadingReview, setLoadingReview] = useState(false);
   const session = useRef(new TypingSession(lesson.text));
   const [version, setVersion] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -148,23 +157,37 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
     if (!startReview || challenge) return;
     let alive = true;
     const dia = today();
-    void cargarRepaso(reviewRef.current, dia).then(() => {
+    setLoadingReview(true);
+    void cargarRepaso(reviewRef.current, dia, visibleTopicsRef.current).then(() => {
       if (!alive) return;
+      setLoadingReview(false);
       const st = settingsRef.current;
       const kb = st.excludeMissing ? layoutFor(st) : null;
       const skip: string[] = [];
       let rl: Lesson | null = null;
-      for (let id = pickDue(reviewRef.current, lang, dia); id && !rl; id = pickDue(reviewRef.current, lang, dia, skip)) {
+      for (
+        let id = pickDue(reviewRef.current, lang, dia, skip, visibleTopicsRef.current);
+        id && !rl;
+        id = pickDue(reviewRef.current, lang, dia, skip, visibleTopicsRef.current)
+      ) {
         rl = reviewLesson(id, kb);
         skip.push(id);
       }
       if (rl) {
-        sinceReview.current = 0;
-        loadLesson(rl);
+        if (session.current.keystrokes > 0) {
+          sinceReview.current = reviewGap.current + 1;
+          setReviewNote("Repaso pendiente listo: aparece en la próxima lección.");
+        } else {
+          sinceReview.current = 0;
+          loadLesson(rl);
+        }
       }
       onConsumeStartReview?.();
     });
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+      setLoadingReview(false);
+    };
   }, [startReview, challenge, lang, loadLesson, onConsumeStartReview]);
 
   // avisa a App si hay una lección o desafío con pulsaciones sin terminar (M6)
@@ -548,7 +571,9 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
           )}
         </div>
         <div className="panel-foot">
-          {learnedNote ? (
+          {loadingReview ? (
+            <span className="last" role="status">Cargando repaso pendiente…</span>
+          ) : learnedNote ? (
             <span className="last">{learnedNote}</span>
           ) : reviewNote ? (
             <span className="last">{reviewNote}</span>

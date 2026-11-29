@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { contarLeidas, seccionDeRetoma } from "../library/lectura";
 import { MAPA_TRAMOS, relacionadosDe } from "../library/mapa";
 import type { TemaCatalogo } from "../library/types";
 import type { Lectura } from "../types";
@@ -7,7 +8,7 @@ import { TopicBadge } from "./TopicBadge";
 interface Props {
   topics: TemaCatalogo[];
   lectura: Record<string, Lectura>;
-  onOpenTopic: (id: string, clase?: boolean) => void;
+  onOpenTopic: (id: string, clase?: boolean, seccion?: number) => void;
 }
 
 /** Portada de la Biblioteca: retomar clases empezadas y mapa visual de temas conectados. */
@@ -19,10 +20,10 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
     .filter((x): x is { tema: TemaCatalogo; lectura: Lectura } => {
       if (!x.tema || !x.tema.clase) return false;
       const total = Math.max(1, x.tema.secciones ?? 1);
-      const validas = new Set(x.lectura.leidas.filter((n) => n >= 1 && n <= total));
-      return validas.size > 0 && validas.size < total;
+      const validas = contarLeidas(x.lectura, total);
+      return validas > 0 && validas < total;
     })
-    .sort((a, b) => b.lectura.leidas.length - a.lectura.leidas.length)
+    .sort((a, b) => contarLeidas(b.lectura, Math.max(1, b.tema.secciones ?? 1)) - contarLeidas(a.lectura, Math.max(1, a.tema.secciones ?? 1)))
     .slice(0, 3);
 
   return (
@@ -64,8 +65,8 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
           <div className="lib-retomar-grid">
             {retomables.map(({ tema, lectura: lect }) => {
               const total = Math.max(1, tema.secciones ?? 1);
-              const leidas = new Set(lect.leidas.filter((n) => n >= 1 && n <= total)).size;
-              const ult = Math.min(total, Math.max(1, lect.ultima || 1));
+              const leidas = contarLeidas(lect, total);
+              const ult = seccionDeRetoma(lect, total);
               const pct = Math.round((leidas / total) * 100);
               return (
               <button
@@ -73,7 +74,7 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                 type="button"
                 className="lib-retomar-card"
                 style={{ "--lc": tema.color } as CSSProperties}
-                onClick={() => onOpenTopic(tema.id, true)}
+                onClick={() => onOpenTopic(tema.id, true, ult)}
               >
                 <div className="lib-retomar-top">
                   <TopicBadge topic={tema} size={28} />
@@ -109,9 +110,10 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                     {lista.map((t) => {
                       const lect = lectura[t.id];
                       const total = Math.max(1, t.secciones ?? 1);
-                      const validas = lect ? new Set(lect.leidas.filter((n) => n >= 1 && n <= total)).size : 0;
+                      const validas = contarLeidas(lect, total);
                       const iniciado = validas > 0;
                       const completa = !!t.clase && validas >= total;
+                      const ult = seccionDeRetoma(lect, total);
                       const rel = relacionadosDe(t.id, topics);
                       const sig = rel.despues.slice(0, 2).map((x) => x.tema.name).join(" · ");
                       return (
@@ -120,7 +122,7 @@ export function LibPortada({ topics, lectura, onOpenTopic }: Props) {
                           type="button"
                           className={`lib-mapa-nodo ${iniciado ? "iniciado" : ""} ${completa ? "completa" : ""}`}
                           style={{ "--lc": t.color } as CSSProperties}
-                          onClick={() => onOpenTopic(t.id, !!t.clase)}
+                          onClick={() => onOpenTopic(t.id, !!t.clase, t.clase ? ult : undefined)}
                         >
                           <div className="lib-mapa-nodo-top">
                             <TopicBadge topic={t} size={24} />

@@ -5,7 +5,12 @@
   background: var(--input-bg); border: 1px solid var(--line2); border-radius: 8px; color: var(--muted);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.lib-search:focus-within { border-color: var(--cyan); box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 22%, transparent); }
+.lib-search:focus-within {
+  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 22%, transparent);
+}
 .lib-search input[type="search"] {
   flex: 1 1 220px; min-width: 0; background: none; border: none; outline: none; color: var(--strong);
   font-family: var(--mono); font-size: 15.5px; padding: 5px 0;

@@ -29,6 +29,8 @@ import { cargarTema } from "../src/library/carga";
 import { FRAMEWORKS } from "../src/library/frameworks";
 import { entryId, normalize, search } from "../src/library/search";
 import { planDeHoy } from "../src/engine/hoy";
+import { seccionDeRetoma, seccionValida } from "../src/library/lectura";
+import { consumeHashNav, ensureHistoryIdx, writeHash } from "../src/route";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -838,8 +840,10 @@ for (const [lang, code] of [
     "M4: sin lenguaje pero con repaso pendiente, abre la referencia del tema adeudado",
   );
 
-  // M5: excluye clases completadas y acota ultima fuera de rango
+  // M5: excluye clases completadas y acota ultima fuera de rango con una sola regla
   const gitCat = CATALOGO.find((t) => t.id === "git")!;
+  const pyCat = CATALOGO.find((t) => t.id === "python")!;
+  const pyTotal = pyCat.secciones ?? 11;
   const todasGit = Array.from({ length: gitCat.secciones ?? 10 }, (_, i) => i + 1);
   const planLectura = planDeHoy({
     ...initialState(),
@@ -850,9 +854,72 @@ for (const [lang, code] of [
     },
   }, dia);
   ok(
-    planLectura.pasos[2].topicId === "python" && /sección 2\)/.test(planLectura.pasos[2].detalle),
-    "M5: Hoy descarta clases ya completadas (Git) y acota ultima=200 a sección válida en Python",
+    planLectura.pasos[2].topicId === "python" &&
+      planLectura.pasos[2].seccion === 2 &&
+      /sección 2\)/.test(planLectura.pasos[2].detalle) &&
+      seccionDeRetoma({ leidas: [1], ultima: 200 }, pyTotal) === 2 &&
+      seccionValida(200, pyTotal) === undefined,
+    "M5: Hoy, seccionDeRetoma y seccionValida comparten la misma regla cuando ultima excede el rango",
   );
+
+  // M4: pickDue y dueCount filtran temas bloqueados con la misma regla de visibilidad que Hoy
+  const reactTopic = ALL_TOPICS.find((t) => t.id === "react")!;
+  const gitTopic = ALL_TOPICS.find((t) => t.id === "git")!;
+  const reactId = entryId(reactTopic, reactTopic.entries[0]);
+  const gitId = entryId(gitTopic, gitTopic.entries[0]);
+  const visSinFwSet = new Set(visSinFw.map((t) => t.id));
+  const mixedRev = {
+    [reactId]: { box: 0, due: "2020-01-01", n: 1, lapses: 0, ts: 1 },
+    [gitId]: { box: 0, due: "2026-11-01", n: 1, lapses: 0, ts: 2 },
+  };
+  ok(
+    dueCount(mixedRev, dia, visSinFwSet) === 1 && pickDue(mixedRev, "python", dia, [], visSinFwSet) === gitId,
+    "M4: pickDue y dueCount ignoran temas ocultos más atrasados y eligen el visible",
+  );
+
+  // M6: consumeHashNav y writeHash distinguen Atrás, Adelante y edición manual sin índice
+  {
+    const prevHist = globalThis.history;
+    const prevLoc = globalThis.location;
+    const entries: { state: unknown; hash: string }[] = [{ state: null, hash: "#/ajustes" }];
+    let ptr = 0;
+    (globalThis as Record<string, unknown>).location = {
+      get hash() { return entries[ptr].hash; },
+      set hash(h: string) { entries[ptr].hash = h; },
+    };
+    (globalThis as Record<string, unknown>).history = {
+      get state() { return entries[ptr].state; },
+      replaceState(st: unknown, _t: string, url?: string) {
+        entries[ptr] = { state: st, hash: url ?? entries[ptr].hash };
+      },
+      pushState(st: unknown, _t: string, url?: string) {
+        entries.splice(ptr + 1);
+        entries.push({ state: st, hash: url ?? entries[ptr].hash });
+        ptr = entries.length - 1;
+      },
+    };
+    try {
+      ensureHistoryIdx();
+      writeHash("#/biblioteca");
+      writeHash("#/biblioteca/git", true);
+      writeHash("#/practica");
+      ptr--; // Atrás desde práctica hacia biblioteca/git
+      const dirBack = consumeHashNav();
+      ptr++; // Adelante desde biblioteca/git hacia práctica
+      const dirFwd = consumeHashNav();
+      entries.push({ state: null, hash: "#/logros" });
+      ptr = entries.length - 1;
+      const dirManual = consumeHashNav();
+      const stamped = (entries[ptr].state as { neoIdx?: unknown } | null)?.neoIdx;
+      ok(
+        dirBack === "back" && dirFwd === "forward" && dirManual === "manual" && typeof stamped === "number",
+        "M6: consumeHashNav distingue Atrás, Adelante y edición manual del hash aun tras replaceState en Biblioteca",
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).history = prevHist;
+      (globalThis as Record<string, unknown>).location = prevLoc;
+    }
+  }
 
   // M2 & M3: mergeStates granular para hoy y lectura, y trimHoy de 400 más recientes
   const baseHoy = { ...initialState(), lang: "python" as const };

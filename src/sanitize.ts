@@ -259,13 +259,21 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
       ts: num(v.ts, 0, 8.64e15, 0),
     };
   }
-  // entrevistas terminadas: puesto, nivel y duración conocidos, y bien <= total (conserva las 60 más recientes)
+  // entrevistas terminadas: puesto, nivel y duración conocidos, y bien <= total (conserva las 60 válidas más recientes)
   const interviews: Record<string, InterviewRecord> = {};
   if (isObj(r.interviews)) {
-    const validIvKeys = Object.keys(r.interviews).filter((k) => /^i\d{10,14}$/.test(k)).sort().slice(-60);
+    const rawIv = r.interviews;
+    const validIvKeys = Object.keys(rawIv)
+      .filter((k) => {
+        if (!/^i\d{10,14}$/.test(k)) return false;
+        const v = rawIv[k];
+        return isObj(v) && typeof v.total === "number" && v.total >= 1;
+      })
+      .sort()
+      .slice(-60);
     for (const k of validIvKeys) {
-      const v = r.interviews[k];
-      if (!isObj(v) || typeof v.total !== "number" || v.total < 1) continue;
+      const v = rawIv[k];
+      if (!isObj(v)) continue;
       const total = int(v.total, 1, 100, 1);
       const areas: Record<string, [number, number]> = {};
       for (const [a, x] of entries(v.areas, /^[a-z]{1,12}$/, 30)) {
@@ -299,9 +307,13 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
   const duracionesHoy: readonly DuracionHoy[] = [10, 20, 30];
   const hoy: AppState["hoy"] = {};
   if (isObj(r.hoy)) {
-    const validHoyKeys = Object.keys(r.hoy).filter((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype" && isValidDate(k)).sort().slice(-400);
+    const rawHoy = r.hoy;
+    const validHoyKeys = Object.keys(rawHoy)
+      .filter((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype" && isValidDate(k) && isObj(rawHoy[k]))
+      .sort()
+      .slice(-400);
     for (const k of validHoyKeys) {
-      const v = r.hoy[k];
+      const v = rawHoy[k];
       if (!isObj(v)) continue;
       const minutos = duracionesHoy.includes(v.minutos as DuracionHoy) ? (v.minutos as DuracionHoy) : 20;
       const hechos = Array.isArray(v.hechos)

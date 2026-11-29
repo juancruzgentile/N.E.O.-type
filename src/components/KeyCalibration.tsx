@@ -52,14 +52,18 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
   };
 
   useEffect(() => {
-    if (done) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
         return;
       }
+      if (done) return;
       if (["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Tab"].includes(e.key)) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("button, a, input, select, textarea") && (e.key === "Enter" || (e.code === "Space" && !deadRef.current))) {
+        return;
+      }
       e.preventDefault();
       if (e.key === "Dead") {
         deadRef.current = { code: e.code, shift: e.shiftKey, altgr: e.getModifierState("AltGraph") || e.altKey, dead: true };

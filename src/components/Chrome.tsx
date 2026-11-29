@@ -21,7 +21,8 @@ export function ProfileModal({ state, update, onClose }: { state: AppState; upda
   const [name, setName] = useState(state.settings.userName);
   const [avatar, setAvatar] = useState(state.settings.avatar);
   const boxRef = useRef<HTMLFormElement>(null);
-  useModalFocus(boxRef);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useModalFocus(boxRef, nameRef);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -51,7 +52,7 @@ export function ProfileModal({ state, update, onClose }: { state: AppState; upda
         <div className="kicker">Tu perfil</div>
         <Avatar value={avatar} name={name} size={110} />
         <label className="pm-label" htmlFor="pm-name">Nombre</label>
-        <input id="pm-name" className="pm-input" value={name} maxLength={24} autoFocus onChange={(e) => setName(e.target.value)} />
+        <input ref={nameRef} id="pm-name" className="pm-input" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
         <AvatarPicker value={avatar} name={name} onChange={setAvatar} />
         <div className="actions">
           <button className="btn primary" type="submit">Guardar</button>
@@ -235,7 +236,7 @@ export function Sidebar({ state, view, setView, update }: SidebarProps) {
       <div className="lvl">
         <div className="lvl-head">
           {lang && isTrack(lang) ? "Escalón" : "Nivel"} <b>{profile ? String(profile.stage + 1).padStart(2, "0") : "--"}</b>
-          <span style={{ color: "var(--dim)", fontSize: 13 }}> / {String(maxStage).padStart(2, "0")}</span>
+          <span style={{ color: "var(--muted)", fontSize: 13 }}> / {String(maxStage).padStart(2, "0")}</span>
         </div>
         <div className="progress"><span style={{ width: `${pct}%` }} /></div>
         <div className="lvl-sub">

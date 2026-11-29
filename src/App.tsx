@@ -29,7 +29,7 @@ import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { InterviewView } from "./components/InterviewView";
 import { frameworksToGrant } from "./library/unlock";
-import { readHash, currentHistoryIdx, viewHash, writeHash } from "./route";
+import { type HashNavDir, consumeHashNav, ensureHistoryIdx, readHash, viewHash, writeHash } from "./route";
 import { Movimiento } from "./anim/Animacion";
 
 export default function App() {
@@ -63,14 +63,16 @@ export default function App() {
   // ejercicios de memoria abiertos (n cambia para volver a empezar el mismo nivel)
   const [recallSel, setRecallSel] = useState<{ topic: string; level: number; n: number } | null>(null);
   const [shortcutSel, setShortcutSel] = useState<{ set: string; level: number; n: number } | null>(null);
-  const [libDest, setLibDest] = useState<{ id: string; clase?: boolean } | null>(null);
-  const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; back: boolean } | null>(null);
-  const lastHistIdx = useRef(currentHistoryIdx());
+  const [libDest, setLibDest] = useState<{ id: string; clase?: boolean; seccion?: number } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; navDir: "ui" | HashNavDir } | null>(null);
   /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
-  const guard = (fn: () => void, back = false) => {
-    if (projectBusy.current || interviewBusy.current || practiceBusy.current) setPendingLeave({ fn, back });
+  const guard = (fn: () => void, navDir: "ui" | HashNavDir = "ui") => {
+    if (projectBusy.current || interviewBusy.current || practiceBusy.current) setPendingLeave({ fn, navDir });
     else fn();
   };
+  useEffect(() => {
+    ensureHistoryIdx();
+  }, []);
   useMusicInit(state);
 
   const { theme } = state.settings;
@@ -126,7 +128,7 @@ export default function App() {
     setView("practice");
   };
 
-  const goto = (v: View, back = false) =>
+  const goto = (v: View, navDir: "ui" | HashNavDir = "ui") =>
     guard(() => {
       setProjectId(null);
       setRecallSel(null);
@@ -134,23 +136,21 @@ export default function App() {
       setLibDest(null);
       if (v !== "practice") setChallenge(null);
       setView(v);
-    }, back);
+    }, navDir);
 
   // la pantalla queda en la URL (la Biblioteca le agrega su tema); Atrás o un hash nuevo vuelven a pasar por goto
   useEffect(() => {
     // si la pantalla pedida necesita un lenguaje y todavía no hay, la URL pasa a la que se ve
     if (readHash().view !== current) {
       writeHash(viewHash(current), view !== current);
-      lastHistIdx.current = currentHistoryIdx();
     }
   }, [current, view]);
   useEffect(() => {
     const onHash = () => {
-      const idx = currentHistoryIdx();
-      const wentBack = idx < lastHistIdx.current;
-      lastHistIdx.current = idx;
+      const dir = consumeHashNav();
       const v = readHash().view;
-      if (v && v !== current) goto(v, wentBack);
+      if (v && v !== current) goto(v, dir);
+      else if (v === current && pendingLeave) setPendingLeave(null);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -241,7 +241,7 @@ export default function App() {
                     setRecallSel({ topic: paso.recall.topic, level: lvl, n: 0 });
                     setView("challenges");
                   } else if (paso.view === "library" && paso.topicId) {
-                    setLibDest({ id: paso.topicId, clase: !!paso.openClase });
+                    setLibDest({ id: paso.topicId, clase: !!paso.openClase, seccion: paso.seccion });
                     setView("library");
                   } else if (paso.startReview && paso.view === "practice") {
                     setPracticeReviewReq((n) => n + 1);
@@ -266,10 +266,12 @@ export default function App() {
                 onBusy={onPracticeBusy}
                 startReview={practiceReviewReq}
                 onConsumeStartReview={() => setPracticeReviewReq(0)}
-                onExitChallenge={() => {
-                  setChallenge(null);
-                  setView("challenges");
-                }}
+                onExitChallenge={() =>
+                  guard(() => {
+                    setChallenge(null);
+                    setView("challenges");
+                  })
+                }
               />
             )}
             {current === "routes" && lang && <RoutesView state={state} lang={lang} />}
@@ -446,10 +448,11 @@ export default function App() {
             fn();
           }}
           onCancel={() => {
-            const { back } = pendingLeave;
+            const { navDir } = pendingLeave;
             setPendingLeave(null);
-            if (back) history.forward();
-            else writeHash(viewHash(current), true);
+            if (navDir === "back") history.forward();
+            else if (navDir === "forward" || navDir === "manual") history.back();
+            else if (navDir === "same") writeHash(viewHash(current), true);
           }}
         />
       )}

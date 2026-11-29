@@ -1,11 +1,11 @@
 // Plan diario guiado ("Hoy"): combina calentamiento, repaso, clase siguiente y ejercicio de memoria.
 import { BANCO } from "../interview/bank/index";
 import { repasoPendiente } from "../interview/engine";
-import { temaDeEntrada } from "../library/carga";
 import { CATALOGO } from "../library/catalogo.gen";
+import { contarLeidas, seccionDeRetoma } from "../library/lectura";
 import { temasVisibles } from "../library/unlock";
 import { RECALL } from "../recall/exercises";
-import { isDue } from "../review/review";
+import { entradasVencidas } from "../review/review";
 import type { AppState, DuracionHoy, View } from "../types";
 
 export interface PasoHoy {
@@ -19,6 +19,7 @@ export interface PasoHoy {
   view: View;
   topicId?: string;
   openClase?: boolean;
+  seccion?: number;
   startReview?: boolean;
   recall?: { topic: string; level: number };
   hecho: boolean;
@@ -43,12 +44,10 @@ function temaSugeridoPara(state: AppState): { id: string; seccion: number; repas
   const pendienteDe = (t: (typeof conClase)[number]) => {
     const total = Math.max(1, t.secciones ?? 1);
     const lect = state.lectura[t.id];
-    const leidas = new Set((lect?.leidas ?? []).filter((n) => n >= 1 && n <= total));
-    if (leidas.size >= total) return null;
-    const u = lect?.ultima ?? 1;
-    const primeraLibre = Array.from({ length: total }, (_, i) => i + 1).find((n) => !leidas.has(n)) ?? 1;
-    const seccion = u >= 1 && u <= total ? u : primeraLibre;
-    return { id: t.id, seccion, leidasCount: leidas.size };
+    const leidasCount = contarLeidas(lect, total);
+    if (leidasCount >= total) return null;
+    const seccion = seccionDeRetoma(lect, total);
+    return { id: t.id, seccion, leidasCount };
   };
 
   const iniciadas = conClase
@@ -101,13 +100,7 @@ export function planDeHoy(state: AppState, dia: string, minutos?: DuracionHoy): 
 
   const visibles = temasVisibles(state);
   const visibleIds = new Set(visibles.map((t) => t.id));
-  const dueLibTopics = Object.entries(state.review)
-    .filter(([id, r]) => {
-      if (!isDue(r, dia)) return false;
-      const tId = temaDeEntrada(id);
-      return !!tId && visibleIds.has(tId);
-    })
-    .map(([id]) => temaDeEntrada(id)!);
+  const dueLibTopics = entradasVencidas(state.review, dia, visibleIds).map((e) => e.topic);
   const dueLib = dueLibTopics.length;
   const dueInt = repasoPendiente(state.interviewReview, BANCO, dia).length;
   const lectura = temaSugeridoPara(state);
@@ -184,6 +177,7 @@ export function planDeHoy(state: AppState, dia: string, minutos?: DuracionHoy): 
       view: "library",
       topicId: temaLectura.id,
       openClase: true,
+      seccion: lectura.seccion,
       hecho: hechosSet.has("nuevo"),
     },
     state.lang

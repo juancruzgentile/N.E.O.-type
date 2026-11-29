@@ -85,7 +85,7 @@ function sinInternet() {
   const temas = archivos.filter((f) => /^assets\/(?!index-).*\.js$/.test(f));
   writeFileSync(join(dir, "sw.js"), `// Generado por vite.config.ts. Guarda la app para usarla sin internet.
 const SCOPE = new URL("./", self.location.href).pathname;
-const PREFIJO = "neo:" + SCOPE + ":";
+const PREFIJO = "neo:" + encodeURIComponent(SCOPE) + ":";
 const CACHE = PREFIJO + ${JSON.stringify(cacheId)};
 const CORE = ${JSON.stringify(["./", ...core])};
 const TEMAS = ${JSON.stringify(temas)};

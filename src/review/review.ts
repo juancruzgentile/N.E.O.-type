@@ -71,10 +71,25 @@ export function findEntry(id: string): { topic: Topic; entry: Entry } | null {
   return topic && entry ? { topic, entry } : null;
 }
 
+/** Entradas de repaso cuyo próximo turno ya llegó y pertenecen a temas existentes (y visibles, si se pasa el filtro). */
+export function entradasVencidas(
+  review: Record<string, ReviewItem>,
+  day: string,
+  visibleTopics?: ReadonlySet<string>,
+): { id: string; topic: string; item: ReviewItem }[] {
+  const out: { id: string; topic: string; item: ReviewItem }[] = [];
+  for (const [id, item] of Object.entries(review)) {
+    if (!isDue(item, day)) continue;
+    const topic = temaDeEntrada(id);
+    if (!topic || (visibleTopics && !visibleTopics.has(topic))) continue;
+    out.push({ id, topic, item });
+  }
+  return out;
+}
+
 /** Carga los temas de lo que toca repasar hoy, para que el repaso intercalado los tenga a mano. Si alguno falla, esa entrada se saltea. */
-export const cargarRepaso = (review: Record<string, ReviewItem>, day: string) =>
-  Promise.allSettled([...new Set(Object.entries(review).filter(([, it]) => isDue(it, day)).map(([id]) => temaDeEntrada(id)))]
-    .flatMap((t) => (t ? [cargarTema(t)] : [])));
+export const cargarRepaso = (review: Record<string, ReviewItem>, day: string, visibleTopics?: ReadonlySet<string>) =>
+  Promise.allSettled([...new Set(entradasVencidas(review, day, visibleTopics).map((e) => e.topic))].map((t) => cargarTema(t)));
 
 const FOLD: Record<string, string> = {
   "…": "...", "—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'", "«": '"', "»": '"', "★": "*", "→": "->", "·": ".",
@@ -145,15 +160,19 @@ export function reviewLesson(id: string, layout: LayoutDef | null = null): Lesso
 }
 
 /**
- * Elige qué repasar: entre las que tocan hoy, primero las del tema que se está
- * practicando y después las más atrasadas. Si ninguna toca, null.
+ * Elige qué repasar: entre las que tocan hoy (y pertenecen a temas visibles si se indica),
+ * primero las del tema que se está practicando y después las más atrasadas. Si ninguna toca, null.
  */
-export function pickDue(review: Record<string, ReviewItem>, lang: LangId | null, day: string, skip: string[] = []): string | null {
+export function pickDue(
+  review: Record<string, ReviewItem>,
+  lang: LangId | null,
+  day: string,
+  skip: string[] = [],
+  visibleTopics?: ReadonlySet<string>,
+): string | null {
   let best: { id: string; key: [number, string, number] } | null = null;
-  for (const [id, item] of Object.entries(review)) {
-    if (!isDue(item, day) || skip.includes(id)) continue;
-    const topic = temaDeEntrada(id);
-    if (!topic) continue;
+  for (const { id, topic, item } of entradasVencidas(review, day, visibleTopics)) {
+    if (skip.includes(id)) continue;
     const key: [number, string, number] = [topic === lang ? 0 : 1, item.due, item.box];
     if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) {
       best = { id, key };
@@ -162,5 +181,5 @@ export function pickDue(review: Record<string, ReviewItem>, lang: LangId | null,
   return best?.id ?? null;
 }
 
-export const dueCount = (review: Record<string, ReviewItem>, day: string) =>
-  Object.entries(review).filter(([id, it]) => isDue(it, day) && temaDeEntrada(id)).length;
+export const dueCount = (review: Record<string, ReviewItem>, day: string, visibleTopics?: ReadonlySet<string>) =>
+  entradasVencidas(review, day, visibleTopics).length;

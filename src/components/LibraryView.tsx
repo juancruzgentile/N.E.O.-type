@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, LangId } from "../types";
 import { Movimiento } from "../anim/Animacion";
 import { SOON } from "../library/grupos";
+import { seccionValida } from "../library/lectura";
 import { relacionadosDe } from "../library/mapa";
 import { temasVisibles } from "../library/unlock";
 import { cargarTema, temaCargado } from "../library/carga";
@@ -22,7 +23,7 @@ interface Props {
   lang: LangId | null;
   state: AppState;
   update: (fn: (s: AppState) => AppState) => void;
-  dest?: { id: string; clase?: boolean } | null;
+  dest?: { id: string; clase?: boolean; seccion?: number } | null;
   onConsumeDest?: () => void;
 }
 
@@ -40,9 +41,9 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
     if (id === "proximamente") return { sel: { kind: "soon" }, clase: false };
     const t = TOPICS.find((x) => x.id === id);
     const clase = tab === "clase" && !!t?.clase;
-    const maxSec = t?.secciones ?? 200;
+    const maxSec = Math.max(1, t?.secciones ?? 200);
     const num = /^\d{1,3}$/.test(n ?? "") ? Number(n) : undefined;
-    const seccion = clase && num && num >= 1 && num <= maxSec ? num : undefined;
+    const seccion = clase ? seccionValida(num, maxSec) : undefined;
     return t ? { sel: { kind: "topic", id: t.id }, clase, seccion } : null;
   };
   const [sel, setSel] = useState<Selection>(() => fromHash()?.sel ?? { kind: "home" });
@@ -66,8 +67,9 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
       setLevel("all");
       setCat("");
       setSel({ kind: "topic", id: t.id });
-      setClaseOpen(!!dest.clase && !!t.clase);
-      setIrA(undefined);
+      const openClase = !!dest.clase && !!t.clase;
+      setClaseOpen(openClase);
+      setIrA(openClase ? seccionValida(dest.seccion, t.secciones ?? 1) : undefined);
     }
     onConsumeDest?.();
   }, [dest, TOPICS, onConsumeDest]);
@@ -107,9 +109,9 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
         ? viewHash("library", "proximamente")
         : viewHash("library", sel.id, ...(claseOpen ? ["clase"] : []));
     // si ya trae una sección válida (/clase/3) se respeta; si la sección quedó fuera de rango se normaliza
-    const maxSec = sel.kind === "topic" ? TOPICS.find((t) => t.id === sel.id)?.secciones ?? 200 : 0;
+    const maxSec = sel.kind === "topic" ? TOPICS.find((t) => t.id === sel.id)?.secciones ?? 1 : 0;
     const m = sel.kind === "topic" && claseOpen ? new RegExp(`^${h}/(\\d+)$`).exec(location.hash) : null;
-    const secValida = !!m && Number(m[1]) >= 1 && Number(m[1]) <= maxSec;
+    const secValida = !!m && seccionValida(Number(m[1]), maxSec) !== undefined;
     if (!secValida) writeHash(h, !!m);
   }, [sel, claseOpen, TOPICS]);
   useEffect(() => {
@@ -153,13 +155,13 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
     return () => clearTimeout(t);
   }, [flash, anim]);
 
-  const openTopic = (id: string, openClase = false) => {
+  const openTopic = (id: string, openClase = false, seccion?: number) => {
     contentRef.current?.scrollIntoView({ block: "start", behavior: !openClase && anim ? "smooth" : "auto" });
     setSel({ kind: "topic", id });
     setLevel("all");
     setCat("");
     setClaseOpen(openClase);
-    setIrA(undefined);
+    setIrA(openClase ? seccion : undefined);
   };
 
   const openHit = (h: Hit) => {
@@ -253,7 +255,7 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
               </div>
             </>
           ) : sel.kind === "home" ? (
-            <LibPortada topics={TOPICS} lectura={state.lectura} onOpenTopic={(id, cl) => openTopic(id, !!cl)} />
+            <LibPortada topics={TOPICS} lectura={state.lectura} onOpenTopic={(id, cl, sec) => openTopic(id, !!cl, sec)} />
           ) : sel.kind === "soon" ? (
             <>
               <div className="lib-head">

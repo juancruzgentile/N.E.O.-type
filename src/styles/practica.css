@@ -89,7 +89,7 @@ kbd {
 .sc-editor.focused { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); outline: none; }
 .sc-editor:focus { outline: none; }
 .sc-line { display: flex; white-space: pre; }
-.sc-num { width: 34px; flex: none; padding-right: 10px; text-align: right; color: var(--dim); user-select: none; }
+.sc-num { width: 34px; flex: none; padding-right: 10px; text-align: right; color: var(--muted); user-select: none; }
 .sc-text { color: var(--text); }
 .sc-line.off .sc-num { color: var(--yellow); }
 .sc-line.want .sc-num { color: var(--yellow); }

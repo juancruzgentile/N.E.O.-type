@@ -210,6 +210,10 @@ export function parseBackup(json: string): AppState {
   return clean(parsed);
 }
 
+export type ImportResult =
+  | { ok: true; persisted: true }
+  | { ok: false; persisted: false; reason: "invalid" | "storage"; message: string };
+
 export function useAppState() {
   // último contenido de localStorage que esta ventana conoce, y el estado que representa
   const known = useRef<string | null>(null);
@@ -274,7 +278,30 @@ export function useAppState() {
   const update = useCallback((fn: (s: AppState) => AppState) => setState(fn), []);
 
   const exportJson = useCallback(() => serializeState(state), [state]);
-  const importJson = useCallback((json: string) => setState(parseBackup(json)), []);
+  const importJson = useCallback((json: string): ImportResult => {
+    let parsed: AppState;
+    try {
+      parsed = parseBackup(json);
+    } catch (e) {
+      return { ok: false, persisted: false, reason: "invalid", message: (e as Error).message };
+    }
+    const serialized = JSON.stringify(parsed);
+    try {
+      localStorage.setItem(KEY, serialized);
+      known.current = serialized;
+      base.current = parsed;
+      setSaved(true);
+      setState(parsed);
+      return { ok: true, persisted: true };
+    } catch {
+      return {
+        ok: false,
+        persisted: false,
+        reason: "storage",
+        message: "No se pudo guardar en este navegador (sin espacio o almacenamiento bloqueado). Conservamos tu progreso anterior.",
+      };
+    }
+  }, []);
 
   return { state, update, saved, exportJson, importJson };
 }

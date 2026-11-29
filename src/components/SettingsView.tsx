@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { AppState, ErrorMode, LayoutId, Settings, ThemeId } from "../types";
 import { LANGS } from "../data/curriculum";
 import { LAYOUTS, comboText, layoutFor } from "../data/layouts";
-import { DEFAULT_SETTINGS, parseBackup, profileKey, today } from "../store";
+import { DEFAULT_SETTINGS, type ImportResult, parseBackup, profileKey, today } from "../store";
 import { AvatarPicker } from "./Avatar";
 import { KeyCalibration } from "./KeyCalibration";
 import { MAX_IMPORT_BYTES } from "../sanitize";
@@ -25,7 +25,7 @@ interface SettingsProps {
   state: AppState;
   update: Update;
   exportJson: () => string;
-  importJson: (json: string) => void;
+  importJson: (json: string) => ImportResult;
   onTutorial: () => void;
 }
 
@@ -34,7 +34,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) =>
     update((st) => ({ ...st, settings: { ...st.settings, [k]: v } }));
   const fileRef = useRef<HTMLInputElement>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
   const [offlineMsg, setOfflineMsg] = useState("");
   const [hasLocalBackup, setHasLocalBackup] = useState(() => {
     try { return !!localStorage.getItem(BACKUP_KEY); } catch { return false; }
@@ -49,7 +49,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
     try {
       json = exportJson();
     } catch (e) {
-      setMsg("No se pudo exportar: " + (e as Error).message);
+      setMsg({ text: "No se pudo exportar: " + (e as Error).message, err: true });
       return false;
     }
     const blob = new Blob([json], { type: "application/json" });
@@ -62,51 +62,69 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > MAX_IMPORT_BYTES) {
-      setMsg("No se pudo importar: el archivo es demasiado grande.");
-      return;
-    }
-    let json: string;
     try {
-      json = await f.text();
-      parseBackup(json); // se revisa antes de tocar nada
-    } catch (e) {
-      setMsg("No se pudo importar: " + (e as Error).message);
-      return;
+      if (f.size > MAX_IMPORT_BYTES) {
+        setMsg({ text: "No se pudo importar: el archivo es demasiado grande.", err: true });
+        return;
+      }
+      let json: string;
+      try {
+        json = await f.text();
+        parseBackup(json); // se revisa antes de tocar nada
+      } catch (e) {
+        setMsg({ text: "No se pudo importar: " + (e as Error).message, err: true });
+        return;
+      }
+      if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. Se guarda una copia local de respaldo y se pide la descarga del archivo anterior. ¿Continuar?")) return;
+      // respaldo local verificable + decisión explícita si falla antes de pisar el estado actual
+      let prevJson = "";
+      let localSaved = false;
+      try {
+        prevJson = exportJson();
+        localStorage.setItem(BACKUP_KEY, prevJson);
+        localSaved = localStorage.getItem(BACKUP_KEY) === prevJson;
+        if (localSaved) setHasLocalBackup(true);
+      } catch {
+        localSaved = false;
+      }
+      if (!localSaved) {
+        if (!confirm("No se pudo guardar una copia de respaldo en este navegador y la descarga del archivo podría ser bloqueada. ¿Querés reemplazar tu progreso actual igual?")) {
+          setMsg({ text: "Importación cancelada: no se pudo guardar el respaldo local y tu progreso quedó intacto.", err: true });
+          return;
+        }
+      }
+      const copia = `neo-type-progreso-antes-de-importar-${today()}.json`;
+      if (!download(copia)) return;
+      const res = importJson(json);
+      if (!res.ok) {
+        setMsg({ text: "No se pudo importar: " + res.message, err: true });
+        return;
+      }
+      setMsg({
+        text: localSaved
+          ? `Progreso importado. Quedó guardado en este navegador junto con tu copia anterior y pedimos descargar ${copia}.`
+          : `Progreso importado. Quedó guardado en este navegador y pedimos descargar ${copia} (sin copia extra local).`,
+      });
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
     }
-    if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. Se guarda una copia local de respaldo y se pide la descarga del archivo anterior. ¿Continuar?")) return;
-    // respaldo local verificable + disparo de descarga antes de pisar el estado actual
-    let prevJson = "";
-    let localSaved = false;
-    try {
-      prevJson = exportJson();
-      localStorage.setItem(BACKUP_KEY, prevJson);
-      localSaved = localStorage.getItem(BACKUP_KEY) === prevJson;
-      if (localSaved) setHasLocalBackup(true);
-    } catch {
-      localSaved = false;
-    }
-    const copia = `neo-type-progreso-antes-de-importar-${today()}.json`;
-    if (!download(copia)) return;
-    importJson(json);
-    setMsg(
-      localSaved
-        ? `Progreso importado. Guardamos tu copia anterior en este navegador y pedimos descargar ${copia}.`
-        : `Progreso importado. Pedimos descargar ${copia} (tu navegador no permitió copia extra local).`,
-    );
   };
   const restoreBackup = () => {
     try {
       const saved = localStorage.getItem(BACKUP_KEY);
       if (!saved) {
         setHasLocalBackup(false);
-        setMsg("No hay copia anterior guardada en este navegador.");
+        setMsg({ text: "No hay copia anterior guardada en este navegador.", err: true });
         return;
       }
-      importJson(saved);
-      setMsg("Restauramos el progreso anterior guardado antes de importar.");
+      const res = importJson(saved);
+      if (!res.ok) {
+        setMsg({ text: "No se pudo restaurar la copia: " + res.message, err: true });
+        return;
+      }
+      setMsg({ text: "Restauramos y guardamos el progreso anterior guardado antes de importar." });
     } catch (e) {
-      setMsg("No se pudo restaurar la copia: " + (e as Error).message);
+      setMsg({ text: "No se pudo restaurar la copia: " + (e as Error).message, err: true });
     }
   };
   const resetLang = () => {
@@ -118,7 +136,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
       delete profiles[key];
       return { ...st, profiles };
     });
-    setMsg("Progreso del lenguaje borrado.");
+    setMsg({ text: "Progreso del lenguaje borrado." });
   };
 
   const errorModes: { id: ErrorMode; label: string }[] = [
@@ -294,7 +312,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
             <button className="btn danger" onClick={resetLang} disabled={!state.lang}>Borrar progreso del lenguaje actual</button>
             <button className="btn" onClick={() => update((st) => ({ ...st, settings: { ...DEFAULT_SETTINGS, userName: st.settings.userName } }))}>Ajustes por defecto</button>
           </div>
-          {msg && <div className="help" style={{ color: "var(--green)" }}>{msg}</div>}
+          {msg && <div className="help" role="status" aria-live="polite" style={{ color: msg.err ? "var(--red)" : "var(--green)" }}>{msg.text}</div>}
         </div>
       </div>
     </div>

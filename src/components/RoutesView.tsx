@@ -71,7 +71,7 @@ export function RoutesView({ state, lang }: { state: AppState; lang: LangId }) {
               <span className="desc">
                 {symbolInfo(chars[0], lang)}
                 {skipped.length > 0 && s.excludeMissing && (
-                  <span style={{ color: "var(--dim)" }}> · se salta: {skipped.join(" ")} no tiene tecla</span>
+                  <span style={{ color: "var(--muted)" }}> · se salta: {skipped.join(" ")} no tiene tecla</span>
                 )}
               </span>
               <span className="combo">

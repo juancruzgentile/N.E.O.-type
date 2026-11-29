@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { LangId, Lectura } from "../types";
+import { seccionDeRetoma, seccionValida } from "../library/lectura";
 import type { EnlaceTema } from "../library/mapa";
 import { tramos } from "../library/marcas";
 import type { Captura, CapturaTramo, Clase } from "../library/types";
@@ -76,17 +77,16 @@ export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura, rel
     if (moverFoco) sec?.querySelector<HTMLElement>("h4")?.focus({ preventScroll: true });
   };
   const leidas = (lectura?.leidas ?? []).filter((x) => x >= 1 && x <= n);
-  useEffect(() => {
-    const rawDest = irA ?? (lectura && lectura.ultima > 1 ? lectura.ultima : undefined);
-    if (rawDest !== undefined) {
-      if (!Number.isInteger(rawDest) || rawDest < 1 || rawDest > n) {
-        writeHash(base, true);
-        return;
+    useEffect(() => {
+      const dest = seccionValida(irA, n) ?? seccionDeRetoma(lectura, n);
+      if (dest > 1) {
+        ir(dest - 1, false);
+      } else {
+        setActual(0);
+        if (location.hash.startsWith(base + "/")) writeHash(base, true);
       }
-      ir(rawDest - 1, false);
-    }
-    // solo al abrir la clase o cuando cambia irA: la lectura se actualiza mientras leés y no tiene que mover nada
-  }, [irA, n, base]);
+      // solo al abrir la clase o cuando cambia irA: la lectura se actualiza mientras leés y no tiene que mover nada
+    }, [irA, n, base]);
 
   // la sección actual es la primera que cruza la franja de arriba de la pantalla
   useEffect(() => {
