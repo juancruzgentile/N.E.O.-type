@@ -939,6 +939,49 @@ for (const [lang, code] of [
       (globalThis as Record<string, unknown>).location = prevLoc;
     }
   }
+  {
+    const prevHist = globalThis.history;
+    const prevLoc = globalThis.location;
+    const entries: { state: unknown; hash: string }[] = [{ state: null, hash: "#/practica" }];
+    let ptr = 0;
+    (globalThis as Record<string, unknown>).location = {
+      get hash() { return entries[ptr].hash; },
+      set hash(h: string) { entries[ptr].hash = h; },
+    };
+    (globalThis as Record<string, unknown>).history = {
+      get state() { return entries[ptr].state; },
+      replaceState(st: unknown, _t: string, url?: string) {
+        entries[ptr] = { state: st, hash: url ?? entries[ptr].hash };
+      },
+      pushState(st: unknown, _t: string, url?: string) {
+        entries.splice(ptr + 1);
+        entries.push({ state: st, hash: url ?? entries[ptr].hash });
+        ptr = entries.length - 1;
+      },
+      go(delta: number) {
+        ptr = Math.max(0, Math.min(entries.length - 1, ptr + delta));
+      },
+    };
+    try {
+      const baseIdx = ensureHistoryIdx();
+      writeHash("#/desafios");
+      writeHash("#/practica");
+      ptr--; // baseIdx+2 -> baseIdx+1
+      const d1 = consumeHashNavDetail();
+      ptr--; // baseIdx+1 -> baseIdx (#/practica igual al origen)
+      const d2 = consumeHashNavDetail();
+      restoreHistoryTo(d1.prevIdx, "#/practica"); // regresa a baseIdx+2 sin disparar hashchange
+      ptr--; // segundo ciclo Atrás: baseIdx+2 -> baseIdx+1
+      const dSecond = consumeHashNavDetail();
+      ok(
+        d2.curIdx === baseIdx && dSecond.prevIdx === baseIdx + 2 && dSecond.curIdx === baseIdx + 1 && dSecond.dir === "back",
+        "M6: restoreHistoryTo sincroniza lastKnownIdx cuando restaura al mismo hash",
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).history = prevHist;
+      (globalThis as Record<string, unknown>).location = prevLoc;
+    }
+  }
 
   // M2 & M3: mergeStates granular para hoy y lectura, y trimHoy de 400 más recientes
   const baseHoy = { ...initialState(), lang: "python" as const };

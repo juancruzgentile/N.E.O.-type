@@ -81,6 +81,7 @@ export function restoreHistoryTo(targetIdx: number, fallbackHash: string) {
   const cur = currentHistoryIdx() ?? lastKnownIdx;
   const delta = targetIdx - cur;
   if (delta !== 0) {
+    lastKnownIdx = targetIdx;
     if (typeof history.go === "function") {
       history.go(delta);
     } else {

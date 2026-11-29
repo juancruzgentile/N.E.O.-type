@@ -1444,9 +1444,34 @@ try {
     await page.getByRole("button", { name: "Seguir practicando" }).click();
     await page.waitForTimeout(100);
     ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras doble Atrás al mismo hash restaura la entrada exacta del desafío");
-    await page.getByRole("button", { name: "Salir del desafío" }).click();
+
+    // Segundo ciclo de doble Atrás + Cancelar: debe volver a restaurar la entrada 2 (#/practica del desafío), no la 0
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo ciclo de doble Atrás también mantiene abierta la confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/desafios") && (await page.getByText("¿Salir del desafío?").isVisible()), "M6: tras el segundo Cancelar la pila seguía en la entrada 2 (#/desafios al retroceder)");
+
+    // Doble Atrás aterrizando en #/practica (entrada 0) y confirmar "Sí, salir": sale del desafío y remonta práctica limpia con protección activa
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo Atrás tras restaurar sigue pidiendo confirmación");
     await page.getByRole("button", { name: "Sí, salir" }).click();
-    await page.locator(".challenge").first().waitFor();
+    await page.getByRole("button", { name: "Salir del desafío" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor();
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByText("¿Salir de la lección?").waitFor();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.getByRole("heading", { name: "Ajustes" }).waitFor();
+    ok(true, "M6: confirmar 'Sí, salir' tras doble Atrás en #/practica sale del desafío y conserva la protección");
 
     // M5: ultima=200 consistente entre Hoy, Portada, Clase, /clase/1 explícito y URL normalizada
     await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();

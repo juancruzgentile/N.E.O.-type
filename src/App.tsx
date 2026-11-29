@@ -73,6 +73,7 @@ export default function App() {
   const [libDest, setLibDest] = useState<{ id: string; clase?: boolean; seccion?: number } | null>(null);
   const [manualTour, setManualTour] = useState<{ view: View; welcome: boolean } | null>(null);
   const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; originIdx: number | null } | null>(null);
+  const [sessionReset, setSessionReset] = useState(0);
   /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
   const guard = (fn: () => void, originIdx: number | null = null) => {
     if (projectBusy.current || interviewBusy.current || practiceBusy.current) {
@@ -146,7 +147,7 @@ export default function App() {
       setRecallSel(null);
       setShortcutSel(null);
       setLibDest(null);
-      if (v !== "practice") setChallenge(null);
+      setChallenge(null);
       setView(v);
     }, originIdx);
   };
@@ -283,7 +284,7 @@ export default function App() {
             {current === "languages" && <LanguagesView state={state} onPick={pickLang} />}
             {current === "practice" && lang && (
               <PracticeView
-                key={lang + (challenge ? JSON.stringify(challenge) : "")}
+                key={`${lang}-${sessionReset}-${challenge ? JSON.stringify(challenge) : ""}`}
                 state={state}
                 update={update}
                 lang={lang}
@@ -367,6 +368,7 @@ export default function App() {
             )}
             {current === "interview" && (
               <InterviewView
+                key={sessionReset}
                 state={state}
                 update={update}
                 onBusy={onInterviewBusy}
@@ -481,6 +483,7 @@ export default function App() {
             interviewBusy.current = false;
             practiceBusy.current = false;
             setSessionBusy(false);
+            setSessionReset((n) => n + 1);
             fn();
           }}
           onCancel={() => {
