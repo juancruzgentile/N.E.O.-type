@@ -95,6 +95,7 @@ button.pill:hover { border-color: var(--cyan); background: var(--cyan-soft); }
 .ch.pending { opacity: 0.42; }
 .ch.typed { opacity: 1; }
 .ch.auto { opacity: 0.2; }
+.ch.auto.tk-com { opacity: 1; }
 .ch.err { background: color-mix(in srgb, var(--red) 28%, transparent); color: var(--strong) !important; border-radius: 2px; text-shadow: 0 0 8px var(--red); }
 .ch.wrong { color: var(--red) !important; text-decoration: underline wavy var(--red); }
 .ch.cursor { opacity: 1; }

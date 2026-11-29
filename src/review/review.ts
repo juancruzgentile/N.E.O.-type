@@ -3,6 +3,7 @@
 // tarda más en volver; si se hace mal vuelve a la primera y reaparece mañana.
 import type { LangId, Lesson, ReviewItem } from "../types";
 import { type LayoutDef, isTypeable } from "../data/layouts";
+import { commentSkipMask } from "../engine/session";
 import { cargarTema, temaCargado, temaDeEntrada } from "../library/carga";
 import { entryId } from "../library/search";
 import type { Entry, Topic } from "../library/types";
@@ -125,13 +126,21 @@ export interface Practice {
  * símbolos sin tecla» activada) se saltan las líneas que usan un símbolo que
  * ese teclado no tiene; sin `layout` queda todo para escribirlo como se pueda.
  */
-export function practiceFor(code: string, layout: LayoutDef | null): Practice {
+export function practiceFor(code: string, layout: LayoutDef | null, hl: LangId | null = null): Practice {
   const text = practiceText(code);
   if (!layout) return { text, missing: [], dropped: 0 };
+  const skip = hl ? commentSkipMask(text, hl) : null;
   const missing = new Set<string>();
   let dropped = 0;
+  let offset = 0;
   const kept = text.split("\n").filter((line) => {
-    const bad = [...line].filter((c) => !isTypeable(layout, c));
+    const start = offset;
+    offset += line.length + 1;
+    const bad: string[] = [];
+    for (let i = 0; i < line.length; i++) {
+      if (skip?.[start + i]) continue;
+      if (!isTypeable(layout, line[i])) bad.push(line[i]);
+    }
     bad.forEach((c) => missing.add(c));
     if (bad.length) dropped++;
     return !bad.length;
@@ -145,7 +154,7 @@ export function reviewLesson(id: string, layout: LayoutDef | null = null): Lesso
   const found = findEntry(id);
   if (!found) return null;
   const { topic, entry } = found;
-  const { text } = practiceFor(entry.code, layout);
+  const { text } = practiceFor(entry.code, layout, topic.hl);
   if (!text) return null;
   return {
     kind: "code",

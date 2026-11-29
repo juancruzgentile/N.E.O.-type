@@ -979,6 +979,25 @@ try {
     await ctx.close();
   }
   {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-search input[type=search]").fill("Retomar y bifurcar sesiones");
+    await page.locator(".lib-search input[type=search]").press("Enter");
+    const entry = page.locator(".lib-entry", { hasText: "Retomar y bifurcar sesiones" }).first();
+    await entry.getByRole("button", { name: "Practicar este ejemplo" }).click();
+    await page.locator(".entry-practice").waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains("ta-hidden"));
+    const comCount = await page.locator(".ep-box .ch.auto.tk-com").count();
+    const epContent = (await page.locator(".ep-box").textContent()) ?? "";
+    const text = (await page.locator(".ep-box").getAttribute("data-text")) ?? "";
+    ok(comCount > 0 && epContent.includes("# elegis la conversacion"), "los comentarios se siguen viendo para leer mientras practicás");
+    ok(!text.includes("#") && text.startsWith("codex resume\n"), "data-text incluye solo los comandos sin obligar a escribir comentarios");
+    await typeLesson(page, text);
+    await page.locator(".ep-result").waitFor({ timeout: 5000 });
+    ok(errors.length === 0, `practicar ejemplo salteando comentarios sin errores${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+  {
     const git = TOPICS.find((t) => t.id === "git")!;
     const gid = entryId(git, git.entries[0]);
     const due = { box: 0, due: "2020-01-01", n: 1, lapses: 0, ts: 0 };

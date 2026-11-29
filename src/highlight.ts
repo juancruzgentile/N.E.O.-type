@@ -62,7 +62,8 @@ export function highlight(text: string, lang: LangId | null): Tok[] {
       i++;
       continue;
     }
-    if (text.startsWith(com, i) && lang) {
+    const comOk = com !== "#" || i === 0 || text[i - 1] === "\n" || text[i - 1] === " " || text[i - 1] === "\t";
+    if (lang && comOk && text.startsWith(com, i)) {
       const end = text.indexOf("\n", i);
       const stop = end === -1 ? text.length : end;
       set(i, stop, "com");

@@ -1034,6 +1034,38 @@ for (const [lang, code] of [
       REPO_URL.startsWith("https://github.com/"),
     "Etapa 4: resumenPractica y resumenHoy formatean métricas offline con enlace al portfolio sin PII",
   );
+
+  // Salteo de comentarios al practicar ejemplos de Biblioteca (solo lectura)
+  {
+    const sInline = new TypingSession("codex resume # elegis la conversacion\n/fork # bifurca", { skipComments: "linux" });
+    ok(
+      sInline.skippedComments && sInline.typeableText === "codex resume\n/fork",
+      "comentarios al lado del comando quedan fuera de typeableText",
+    );
+    let lastRes = "ok";
+    for (const ch of sInline.typeableText) lastRes = sInline.input(ch, 100, "block");
+    ok(sInline.done && lastRes === "done" && sInline.errors.size === 0, "ejemplo con comentarios se completa escribiendo solo los comandos");
+
+    const sBs = new TypingSession("codex resume # comentario\n/fork", { skipComments: "linux" });
+    for (const ch of "codex resume") sBs.input(ch, 100, "advance");
+    const jumpedToNl = sBs.text[sBs.pos] === "\n";
+    sBs.backspace("advance");
+    ok(jumpedToNl && sBs.text[sBs.pos] === "e", "backspace retrocede directo al final del comando y no entra al comentario");
+
+    const sLines = new TypingSession("# inicio\ngit add .\n# medio\ngit status\n# final", { skipComments: "linux" });
+    ok(sLines.typeableText === "git add .\ngit status", "líneas solo-comentario al inicio, medio y final se saltean con sus saltos");
+    for (const ch of sLines.typeableText) sLines.input(ch, 100, "block");
+    ok(sLines.done, "sesión con bloque comentado al final termina en el último carácter de código");
+
+    const sOnlyCom = new TypingSession("# nota 1\n# nota 2", { skipComments: "linux" });
+    ok(!sOnlyCom.skippedComments && sOnlyCom.typeable > 0, "entrada 100 % comentario conserva texto escribible sin vaciarse");
+
+    const tokHash = highlight("@src/auth.ts#20-45\nopenai/gpt-6.1-sol#high", "linux");
+    ok(!tokHash.includes("com"), "# pegado a identificador o URL no se trata como comentario");
+
+    const pCommentSym = practiceFor("echo ok # usa ~", LAYOUTS.it, "linux");
+    ok(pCommentSym.dropped === 0 && pCommentSym.text.includes("# usa ~"), "practiceFor no descarta comandos válidos por un símbolo sin tecla dentro del comentario");
+  }
 }
 
 console.log(failed ? `\n${failed} test(s) fallaron` : "\nTodos los tests de lógica pasaron");

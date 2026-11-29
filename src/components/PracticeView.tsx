@@ -104,13 +104,14 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
     [challenge, lang, make],
   );
 
+  const sessionOpts = (l: Lesson) => (l.review ? { skipComments: l.hl ?? lang } : undefined);
   const [lesson, setLesson] = useState<Lesson>(() => make(profile));
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const [loadingReview, setLoadingReview] = useState(false);
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
-  const session = useRef(new TypingSession(lesson.text));
+  const session = useRef(new TypingSession(lesson.text, sessionOpts(lesson)));
   const [version, setVersion] = useState(0);
   const [focused, setFocused] = useState(false);
   const [shake, setShake] = useState(false);
@@ -141,10 +142,10 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
   const sprint = useRef({ chars: 0, errors: 0, correct: 0, running: false, samples: [] as Sample[] });
 
   const loadLesson = useCallback((l: Lesson) => {
-    session.current = new TypingSession(l.text);
+    session.current = new TypingSession(l.text, l.review ? { skipComments: l.hl ?? lang } : undefined);
     setLesson(l);
     setVersion((v) => v + 1);
-  }, []);
+  }, [lang]);
 
   // reconstruye al cambiar lenguaje, layout, modo o desafío
   useEffect(() => {
@@ -396,22 +397,22 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
         setTimeout(() => setShake(false), 160);
         if (challenge?.kind === "perfect") {
           setPerfectFails((n) => n + 1);
-          session.current = new TypingSession(s.text);
+          session.current = new TypingSession(s.text, lesson.review ? { skipComments: lesson.hl ?? lang } : undefined);
         }
       } else if (res !== "ignored" && settings.sound) sound.key();
       setVersion((v) => v + 1);
       // un error en el último carácter también cierra el texto (salvo en "perfecta", que ya reinició)
       if (res !== "ignored" && session.current.done) onLessonDone();
     },
-    [challenge, combos, finished, onLessonDone, settings.errorMode, settings.sound, unlock, unlockStep],
+    [challenge, combos, finished, lang, lesson.hl, lesson.review, onLessonDone, settings.errorMode, settings.sound, unlock, unlockStep],
   );
 
   const restart = useCallback(() => {
-    session.current = new TypingSession(lesson.text);
+    session.current = new TypingSession(lesson.text, lesson.review ? { skipComments: lesson.hl ?? lang } : undefined);
     if (challenge?.kind === "perfect") setPerfectFails(0);
     setVersion((v) => v + 1);
     focusInput();
-  }, [challenge, focusInput, lesson.text]);
+  }, [challenge, focusInput, lang, lesson.hl, lesson.review, lesson.text]);
 
   const skip = useCallback(() => {
     loadLesson(nextLesson(profileRef.current));
@@ -562,7 +563,7 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
           <span className="kind">{lesson.label ?? (lesson.kind === "drill" ? "EJERCICIO" : "FUNCIÓN")}</span>
           {lesson.title}
         </div>
-        <div data-text={lesson.text} className={"code-box" + (focused ? " typing" : "")} onMouseDown={(e) => { e.preventDefault(); focusInput(); }}>
+        <div data-text={session.current.typeableText} className={"code-box" + (focused ? " typing" : "")} onMouseDown={(e) => { e.preventDefault(); focusInput(); }}>
           <textarea
             ref={taRef}
             className="ta-hidden"
