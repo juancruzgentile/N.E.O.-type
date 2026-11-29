@@ -35,10 +35,10 @@ export function EntryPractice({ topic, entry, state, update, onClose }: Props) {
   const layout = useMemo(() => layoutFor(settings), [settings]);
   const combos = useMemo(() => comboMap(layout), [layout]);
   // se calcula una vez: si cambiara a mitad de la práctica, la sesión quedaría desfasada
-  const [practice] = useState(() => practiceFor(entry.code, settings.excludeMissing ? layout : null));
+  const [practice] = useState(() => practiceFor(entry.code, settings.excludeMissing ? layout : null, topic.hl));
   const text = practice.text;
   const id = entryId(topic, entry);
-  const session = useRef(new TypingSession(text));
+  const session = useRef(new TypingSession(text, { skipComments: topic.hl }));
   const [version, setVersion] = useState(0);
   const [focused, setFocused] = useState(false);
   const [shake, setShake] = useState(false);
@@ -89,7 +89,7 @@ export function EntryPractice({ topic, entry, state, update, onClose }: Props) {
   };
 
   const restart = () => {
-    session.current = new TypingSession(text);
+    session.current = new TypingSession(text, { skipComments: topic.hl });
     setDone(null);
     bump();
     setTimeout(focusInput, 0);
@@ -187,7 +187,7 @@ export function EntryPractice({ topic, entry, state, update, onClose }: Props) {
           <>
             <div
               className={"code-box ep-box" + (focused ? " typing" : "")}
-              data-text={text}
+              data-text={s.typeableText}
               onMouseDown={(e) => {
                 e.preventDefault();
                 focusInput();
@@ -224,7 +224,7 @@ export function EntryPractice({ topic, entry, state, update, onClose }: Props) {
               </p>
             )}
             <div className="panel-foot">
-              <span>{changed ? "Sin tildes para practicar · " : ""}Esc cierra</span>
+              <span>{s.skippedComments ? "Comentarios solo de lectura · " : ""}{changed ? "Sin tildes para practicar · " : ""}Esc cierra</span>
               <span className="grow" />
               <button className="btn small" onClick={restart}><IconRefresh size={16} /> Reiniciar</button>
               <button className="btn small" onClick={onClose}>Cerrar</button>

@@ -51,7 +51,7 @@ export function LanguagesView({ state, onPick }: { state: AppState; onPick: (l: 
         desbloqueando a medida que demostrás velocidad y precisión.
       </div>
       <div className="section">Lenguajes de programación</div>
-      <div className="grid-langs">
+      <div className="grid-langs" data-tour="langs-grid">
         {LANG_ORDER.map((id) => <LangCard key={id} state={state} id={id} onPick={onPick} />)}
       </div>
       <div className="section">Rutas trainee</div>

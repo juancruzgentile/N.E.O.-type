@@ -12,7 +12,7 @@ export function AchievementsView({ state }: { state: AppState }) {
         {got} de {ACHIEVEMENTS.length} desbloqueados. Se cuentan con el teclado actual ({LAYOUTS[state.settings.layout].name}).
       </div>
       <div className="progress" style={{ marginBottom: 22 }}><span style={{ width: `${(got / ACHIEVEMENTS.length) * 100}%` }} /></div>
-      <div className="ach-grid">
+      <div className="ach-grid" data-tour="ach-grid">
         {ACHIEVEMENTS.map((a) => {
           const ts = state.achievements[a.id];
           const prog = !ts && a.progress ? a.progress(state) : null;

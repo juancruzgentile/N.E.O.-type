@@ -1,8 +1,9 @@
-// Pruebas en un navegador real (Chromium headless) sobre el build NeonType.html.
-// Uso: npm run build && npm run test:e2e
+// Pruebas en un navegador real (Chromium headless) sobre el build NeonType.html, o sobre la web en varios archivos
+// (dist-web/) con el argumento "web".
+// Uso: npm run build && npm run test:e2e (o npm run test:e2e:web)
 // El navegador se instala una vez con: npx playwright-core install --only-shell chromium
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { extname, join, normalize, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,13 +12,33 @@ import { type Browser, type Page, chromium } from "playwright-core";
 import { PROJECTS } from "../src/projects/projects";
 import { LANGS } from "../src/data/curriculum";
 import { TOPICS } from "../src/library/index";
+import { PORTFOLIO_URL } from "../src/engine/resumen";
 import { entryId } from "../src/library/search";
 import { BANCO } from "../src/interview/bank/index";
 
 // Se sirve por http local y no se abre como file://: con file:// Chromium no garantiza que todas las páginas
 // del contexto lean el mismo localStorage, y en el CI la recarga o una segunda ventana arrancaban vacías a veces.
-const html = readFileSync(resolve("NeonType.html"));
-const server = createServer((_, res) => res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html)).listen(0, "127.0.0.1");
+const WEB = process.argv.includes("web");
+const html = readFileSync(resolve(WEB ? "dist-web/index.html" : "NeonType.html"));
+const TIPOS: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".woff": "font/woff",
+  ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
+};
+// para probar una actualización: el servidor le agrega esto al service worker, como si hubiera un build nuevo
+let swNuevo = "";
+const server = createServer((req, res) => {
+  if (!WEB) return void res.writeHead(200, { "content-type": TIPOS[".html"] }).end(html);
+  const ruta = normalize(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
+  const f = join(resolve("dist-web"), ruta === "/" ? "index.html" : ruta);
+  let cuerpo: Buffer;
+  try {
+    if (!f.startsWith(resolve("dist-web"))) throw new Error("fuera de dist-web");
+    cuerpo = readFileSync(f); // una carpeta o un archivo que no está tiran error
+  } catch {
+    return void res.writeHead(404).end();
+  }
+  res.writeHead(200, { "content-type": TIPOS[extname(f)] ?? "application/octet-stream" }).end(ruta === "/sw.js" ? cuerpo + swNuevo : cuerpo);
+}).listen(0, "127.0.0.1");
 await once(server, "listening");
 const APP = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 const KEY = "neontype:v1";
@@ -45,9 +66,11 @@ const seedState = (extra: Seed = {}) => ({
 async function open(
   browser: Browser,
   seed = seedState(),
-  opts: { reducedMotion?: "reduce" | "no-preference"; viewport?: { width: number; height: number }; clock?: boolean } = {},
+  opts: { reducedMotion?: "reduce" | "no-preference"; viewport?: { width: number; height: number }; clock?: boolean; sw?: boolean } = {},
 ) {
   const ctx = await browser.newContext({
+    // el service worker solo se prende en su prueba: con él, page.route no ve los pedidos que contesta desde la caché
+    serviceWorkers: opts.sw ? "allow" : "block",
     reducedMotion: opts.reducedMotion ?? "no-preference",
     acceptDownloads: true,
     ...(opts.viewport ? { viewport: opts.viewport } : {}),
@@ -104,7 +127,7 @@ try {
   {
     const MAX_MB = 3;
     const mb = html.length / 2 ** 20;
-    ok(mb <= MAX_MB, `NeonType.html pesa ${mb.toFixed(2)} MB (límite ${MAX_MB} MB)`);
+    if (!WEB) ok(mb <= MAX_MB, `NeonType.html pesa ${mb.toFixed(2)} MB (límite ${MAX_MB} MB)`);
     // arranque con la CPU frenada 4×, como un celular modesto; el mejor de tres para no depender de un pico del CI
     const MAX_MS = 2500;
     const tiempos: number[] = [];
@@ -120,7 +143,27 @@ try {
       await ctx.close();
     }
     const ms = Math.min(...tiempos);
-    ok(ms <= MAX_MS, `la app arranca en ${ms} ms con la CPU frenada 4× (límite ${MAX_MS} ms; medidas: ${tiempos.join(", ")})`);
+    ok(ms <= MAX_MS, `${WEB ? "la web" : "la app"} arranca en ${ms} ms con la CPU frenada 4× (límite ${MAX_MS} ms; medidas: ${tiempos.join(", ")})`);
+    if (WEB) {
+      // lo que baja la web para mostrar la primera lección: HTML, JS, CSS y las fuentes que usa
+      const MAX_INICIAL_KB = 1400;
+      const ctx = await browser.newContext({ serviceWorkers: "block" });
+      const page = await ctx.newPage();
+      await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(seedState())] as const);
+      await page.goto(APP);
+      await page.locator(".code-box").waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const kb = await page.evaluate(() =>
+        [performance.getEntriesByType("navigation")[0], ...performance.getEntriesByType("resource")]
+          .reduce((n, e) => n + (e as PerformanceResourceTiming).encodedBodySize, 0) / 1024);
+      ok(kb <= MAX_INICIAL_KB, `la web baja ${kb.toFixed(0)} KB para arrancar (límite ${MAX_INICIAL_KB} KB)`);
+      await ctx.close();
+      // cada tema de la Biblioteca es un pedazo aparte: ninguno puede crecer sin que se note
+      const MAX_TEMA_KB = 100;
+      const pedazos = readdirSync("dist-web/assets").filter((f) => f.endsWith(".js") && !/^index-/.test(f))
+        .map((f) => ({ f, kb: statSync(join("dist-web/assets", f)).size / 1024 })).sort((x, y) => y.kb - x.kb);
+      ok(pedazos.length > 30 && pedazos[0].kb <= MAX_TEMA_KB, `el tema más pesado de la web es ${pedazos[0]?.f} con ${pedazos[0]?.kb.toFixed(0)} KB (límite ${MAX_TEMA_KB} KB)`);
+    }
   }
 
   // 1. carga y lección completa
@@ -206,7 +249,7 @@ try {
   // 3. desafío de precisión perfecta: un error en el último carácter no da récord
   {
     const { page, ctx } = await open(browser, seedState({ settings: { errorMode: "advance" } }));
-    await page.getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
     await focusPractice(page);
     const text = await lessonText(page);
@@ -256,17 +299,53 @@ try {
     backup.settings.musicVolume = 0.25;
     backup.settings.musicStation = 2;
     backup.settings.userName = "Importado";
-    const path = resolve(tmpdir(), "neontype-e2e.json");
-    writeFileSync(path, JSON.stringify(backup));
-    await page.locator('input[type="file"][accept="application/json"]').setInputFiles(path);
-    await page.getByText("Progreso importado.").waitFor({ timeout: 5000 });
-    ok((await state(page)).settings.userName === "Importado", "importar reemplaza el progreso");
-    const vol = Number(await page.getByLabel("Volumen").inputValue());
-    ok(Math.abs(vol - 0.25) < 1e-9, "el volumen importado llega al reproductor");
-    const title = await page.locator(".player-title").textContent();
-    await page.getByRole("button", { name: "Siguiente" }).click();
-    await page.waitForTimeout(100);
-    ok((await state(page)).settings.musicStation === 3, `la estación importada es el punto de partida (${title})`);
+    const dir = mkdtempSync(join(tmpdir(), "neontype-e2e-"));
+    const path = join(dir, "neontype-e2e.json");
+    try {
+      writeFileSync(path, JSON.stringify(backup));
+      await page.locator('input[type="file"][accept="application/json"]').setInputFiles(path);
+      await page.getByText("Progreso importado.").waitFor({ timeout: 5000 });
+      ok((await state(page)).settings.userName === "Importado", "importar reemplaza el progreso");
+      const vol = Number(await page.getByLabel("Volumen").inputValue());
+      ok(Math.abs(vol - 0.25) < 1e-9, "el volumen importado llega al reproductor");
+      const title = await page.locator(".player-title").textContent();
+      await page.getByRole("button", { name: "Siguiente" }).click();
+      await page.waitForTimeout(100);
+      ok((await state(page)).settings.musicStation === 3, `la estación importada es el punto de partida (${title})`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      await ctx.close();
+    }
+  }
+
+  // 5b. pasar el progreso de NeonType.html a la web: guía en la web, copia antes de importar y nada se pierde
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ settings: { userName: "Antes" } }));
+    await page.getByRole("button", { name: "Ajustes" }).click();
+    ok((await page.locator(".pasar-progreso").count()) === (WEB ? 1 : 0), WEB ? "la web explica cómo traer el progreso de NeonType.html" : "NeonType.html no muestra la guía de la web");
+    const input = page.locator('input[type="file"][accept="application/json"]');
+    const roto = join(mkdtempSync(join(tmpdir(), "neontype-e2e-")), "roto.json");
+    writeFileSync(roto, '{"version":2}');
+    let bajadas = 0;
+    page.on("download", () => bajadas++);
+    await input.setInputFiles(roto);
+    await page.getByText("No se pudo importar").waitFor({ timeout: 5000 });
+    ok(bajadas === 0 && (await state(page)).settings.userName === "Antes", "un archivo que no es una copia no toca nada ni baja copias");
+    await input.setInputFiles([]);
+    const dl = page.waitForEvent("download");
+    await input.setInputFiles(resolve("scripts/fixtures/progreso-v1.json"));
+    const copia = await dl;
+    const previo = JSON.parse(readFileSync((await copia.path())!, "utf8"));
+    await page.getByText("Progreso importado").waitFor({ timeout: 5000 });
+    ok(/antes-de-importar/.test(copia.suggestedFilename()) && previo.settings.userName === "Antes", "antes de importar se baja una copia del progreso que había");
+    const fijo = JSON.parse(readFileSync("scripts/fixtures/progreso-v1.json", "utf8"));
+    const st = await state(page);
+    ok(st.settings.userName === fijo.settings.userName && JSON.stringify(st.profiles["python:it"].lessons) === JSON.stringify(fijo.profiles["python:it"].lessons)
+      && Object.keys(fijo.review).every((k) => k in st.review), "el progreso de la versión 1 llega entero");
+    await page.reload();
+    await page.getByRole("button", { name: "Exportar progreso" }).waitFor();
+    ok((await state(page)).settings.userName === fijo.settings.userName, "y sigue ahí después de recargar");
+    ok(errors.length === 0, `pasar el progreso sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
 
@@ -287,7 +366,7 @@ try {
     ok((await page.locator(".app[inert]").count()) === 1, "la app queda inerte detrás del diálogo");
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
-    ok((await page.locator(".tour-count").textContent()) === "1/5", "Enter abre el recorrido en el paso 1");
+    ok((await page.locator(".tour-count").textContent()) === "1/6", "Enter abre el recorrido en el paso 1");
     await page.keyboard.insertText("x");
     ok((await typedCount(page)) === 0, "durante el recorrido no se escribe en la lección");
     // el foco no sale del diálogo con Tab ni Shift+Tab
@@ -299,16 +378,16 @@ try {
     ok(inside, "Tab y Shift+Tab mantienen el foco dentro del recorrido");
     await page.getByRole("button", { name: "Siguiente (Enter)" }).focus();
     await page.keyboard.press("Enter");
-    ok((await page.locator(".tour-count").textContent()) === "2/5", "Enter sobre Siguiente avanza");
+    ok((await page.locator(".tour-count").textContent()) === "2/6", "Enter sobre Siguiente avanza");
     await page.getByRole("button", { name: "Atrás" }).focus();
     await page.keyboard.press("Enter");
-    ok((await page.locator(".tour-count").textContent()) === "1/5", "Enter sobre Atrás retrocede");
+    ok((await page.locator(".tour-count").textContent()) === "1/6", "Enter sobre Atrás retrocede");
     await page.getByRole("button", { name: "Atrás" }).focus();
     await page.keyboard.press("Space");
     ok((await page.locator(".tour-back").count()) === 1, "Espacio sobre Atrás vuelve a la bienvenida");
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
-    for (let i = 0; i < 5; i++) await page.keyboard.press("Enter");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Enter");
     await page.locator(".tour").waitFor({ state: "detached" });
     ok((await state(page)).settings.tutorialDone === true, "terminar el recorrido lo marca como visto");
     ok(await page.evaluate(() => document.activeElement !== document.body && !document.activeElement?.closest(".tour")),
@@ -342,7 +421,7 @@ try {
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
     const texts: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       texts.push((await page.locator(".tour-card").textContent()) ?? "");
       await page.keyboard.press("ArrowRight");
     }
@@ -384,16 +463,31 @@ try {
     const wide: string[] = [];
     if ((await overflow()) > 0) wide.push(`Práctica (${await overflow()} px)`);
     let navOk = true;
-    for (const name of ["Rutas", "Estadísticas", "Desafíos", "Biblioteca", "Logros", "Ajustes", "Práctica"]) {
+    for (const name of ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso", "Ajustes"]) {
       await page.locator(".mobile-nav").getByRole("button", { name }).click();
       await page.waitForTimeout(200);
       navOk &&= (await page.locator('.mobile-nav button[aria-current="page"]').textContent())?.includes(name) ?? false;
       const px = await overflow();
       if (px > 0) wide.push(`${name} (${px} px)`);
     }
+    // sub-pestañas dentro de Entrenar, Resolver y Progreso tampoco desbordan
+    await page.locator(".mobile-nav").getByRole("button", { name: "Entrenar" }).click();
+    for (const tab of ["Rutas", "Lenguajes", "Práctica"]) {
+      await page.locator(".zone-subnav").getByRole("button", { name: tab }).click();
+      await page.waitForTimeout(150);
+      if ((await overflow()) > 0) wide.push(`${tab} (${await overflow()} px)`);
+    }
+    await page.locator(".mobile-nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.waitForTimeout(150);
+    if ((await overflow()) > 0) wide.push(`Entrevistas (${await overflow()} px)`);
+    await page.locator(".mobile-nav").getByRole("button", { name: "Progreso" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Logros" }).click();
+    await page.waitForTimeout(150);
+    if ((await overflow()) > 0) wide.push(`Logros (${await overflow()} px)`);
     await page.getByTitle("Elegir lenguaje").click();
     await page.waitForTimeout(200);
-    if ((await overflow()) > 0) wide.push(`Lenguajes (${await overflow()} px)`);
+    if ((await overflow()) > 0) wide.push(`Lenguajes header (${await overflow()} px)`);
     ok(navOk, `${label}: la navegación compacta lleva a cada sección`);
     ok(wide.length === 0, `${label}: ninguna vista se desplaza de costado${wide.length ? " — desbordan: " + wide.join(", ") : ""}`);
     await ctx.close();
@@ -435,7 +529,7 @@ try {
   // 10. proyectos: sangrías con Tab, cronómetro, récord y desbloqueo en orden
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     const cards = page.locator(".project-card");
     ok((await cards.count()) === 21, "hay 21 proyectos");
     ok((await cards.nth(1).locator(".btn").count()) === 0 && /Terminá el proyecto 1/.test((await cards.nth(1).textContent()) ?? ""), "el proyecto 2 empieza bloqueado");
@@ -460,7 +554,7 @@ try {
     await page.keyboard.press("Tab");
     ok((await page.locator(".project-box .ch.typed").count()) === before, "Tab fuera de la sangría es un error y no avanza");
     // salir a mitad pide confirmación
-    await page.locator(".nav").getByRole("button", { name: "Logros" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
     await page.getByRole("alertdialog").waitFor();
     ok(true, "salir con un proyecto a medias pide confirmación");
     await page.getByRole("button", { name: "Seguir escribiendo" }).click();
@@ -483,12 +577,15 @@ try {
     await ctx.close();
   }
 
-  // 11. biblioteca: temas, búsqueda rápida y próximamente
+  // 11. biblioteca: portada con mapa, temas, búsqueda rápida y próximamente
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "go" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    await page.locator(".library").waitFor();
-    ok((await page.locator(".lib-head h3").textContent()) === "Go", "abre en el lenguaje que estás practicando");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-portada").waitFor();
+    ok((await page.locator(".lib-mapa-nodo").count()) >= 30, "la Biblioteca abre en la Portada con el mapa de temas");
+    await page.locator(".lib-mapa").getByRole("button", { name: /^Go\b/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Go" }).waitFor();
+    ok((await page.locator(".lib-head h3").textContent()) === "Go", "tocar un nodo del mapa abre ese tema");
     await page.locator(".lib-nav").getByRole("button", { name: /Python/ }).click();
     ok((await page.locator(".lib-head h3").textContent()) === "Python", "cambia de tema desde el índice");
     const indice = await page.evaluate(() => {
@@ -595,10 +692,85 @@ try {
     await ctx.close();
   }
 
+  // 11a. web en varios archivos: abrir un tema baja solo ese tema, un tema que no baja se puede reintentar y la búsqueda
+  // sigue completa
+  if (WEB) {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "go" }));
+    const pedazo = (n: string) => new RegExp(`/assets/${n}-[\\w-]{8}\\.js$`);
+    const bajados = () => page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name));
+    const bajo = async (n: string) => (await bajados()).some((u) => pedazo(n).test(u));
+    ok(!(await bajo("go")) && !(await bajo("python")), "la web arranca sin bajar ningún tema");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-portada").waitFor();
+    ok(!(await bajo("go")) && !(await bajo("python")), "abrir la portada tampoco descarga temas todavía");
+    await page.locator(".lib-nav").getByRole("button", { name: /^Go/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Go" }).waitFor();
+    ok((await bajo("go")) && !(await bajo("python")) && !(await bajo("rust")), "abrir un tema baja solo ese tema");
+    await page.route(pedazo("rust"), (r) => r.abort());
+    await page.locator(".lib-nav").getByRole("button", { name: /Rust/ }).click();
+    await page.locator(".lib-cargando", { hasText: "No se pudo cargar" }).waitFor();
+    await page.unroute(pedazo("rust"));
+    await page.locator(".lib-cargando").getByRole("button", { name: "Reintentar" }).click();
+    await page.locator(".lib-head h3", { hasText: "Rust" }).waitFor();
+    ok(true, "si un tema no baja, avisa y se puede reintentar");
+    await page.getByRole("searchbox", { name: "Buscar en la biblioteca" }).fill("rebase");
+    await page.locator(".lib-entry", { hasText: "git rebase" }).first().waitFor();
+    ok(await bajo("tools"), "la búsqueda baja lo que le falta y encuentra en todos los temas");
+    ok(errors.filter((e) => !/Failed to (load resource|fetch dynamically imported module)/.test(e)).length === 0, `biblioteca web sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 11a'. web instalable: núcleo liviano sin internet, temas bajo demanda (o bajados juntos desde Ajustes) y actualización segura
+  if (WEB) {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "go" }), { sw: true });
+    const manifest = await (await ctx.request.get(new URL((await page.locator('link[rel="manifest"]').getAttribute("href"))!, APP).href)).json().catch(() => null);
+    ok(manifest?.display === "standalone" && manifest?.icons?.length > 0 && manifest?.start_url === "./", "la web tiene manifest para instalarla");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const cacheInicial = await page.evaluate(async () => {
+      const ks = await caches.keys();
+      const urls = await Promise.all(ks.map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)));
+      return urls.flat();
+    });
+    ok(!cacheInicial.some((u) => /\/assets\/rust-/.test(u)), "M10: la instalación inicial no precachea chunks de temas en CacheStorage");
+    await typeLesson(page, await lessonText(page));
+    await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) ?? "{}").profiles ?? {}).some((p) => (p as { lessons?: unknown[] }).lessons?.length), KEY);
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByRole("button", { name: "Guardar toda la Biblioteca sin internet" }).click();
+    await page.getByText(/Toda la Biblioteca quedó guardada/).waitFor({ timeout: 15000 });
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator(".library, .today, .view").first().waitFor();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-nav").getByRole("button", { name: /Rust/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Rust" }).waitFor();
+    ok(true, "sin internet la web abre y carga toda la Biblioteca una vez descargada");
+    await ctx.setOffline(false);
+    swNuevo = "\n// versión nueva\n";
+    await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.update()));
+    const aviso = page.locator(".aviso-version");
+    await page.evaluate(() => ((window as unknown as { sinRecargar: boolean }).sinRecargar = true));
+    await aviso.waitFor({ timeout: 15000 });
+    await page.waitForTimeout(1000);
+    ok(await page.evaluate(() => (window as unknown as { sinRecargar?: boolean }).sinRecargar === true), "la versión nueva avisa y espera, sin recargar sola");
+    // el guardado va con retraso: la foto se saca cuando el progreso dejó de cambiar
+    let antes = "";
+    for (let ahora = JSON.stringify((await state(page)).profiles); ahora !== antes; ahora = JSON.stringify((await state(page)).profiles)) {
+      antes = ahora;
+      await page.waitForTimeout(800);
+    }
+    await Promise.all([page.waitForEvent("load"), aviso.getByRole("button", { name: "Actualizar" }).click()]);
+    await page.locator(".lib-head h3", { hasText: "Rust" }).waitFor();
+    ok(antes.includes("lessons") && (await aviso.count()) === 0 && JSON.stringify((await state(page)).profiles) === antes, "al actualizar, la app recarga y el progreso queda igual");
+    swNuevo = "";
+    ok(errors.length === 0, `web instalable sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
   // 11b. frameworks: ocultos hasta ganarlos (ruta de Python dominada + el proyecto del framework)
   {
     const hidden = await open(browser, seedState({ lang: "python" }));
-    await hidden.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await hidden.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await hidden.page.locator(".library").waitFor();
     const groups = await hidden.page.locator(".lib-group-name").allTextContents();
     await hidden.page.locator(".lib-search input[type=search]").fill("fastapi dev");
@@ -614,7 +786,7 @@ try {
       projects: { p12: { ms: 60000, wpm: 30, acc: 1, ts: 1 } },
       frameworksChecked: true, // alguien que ya pasó por la revisión de la regla anterior
     }));
-    await won.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await won.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await won.page.locator(".library").waitFor();
     ok((await won.page.locator(".lib-group-name").allTextContents()).includes("Frameworks"), "con la ruta de Python y la API de recetas, aparece la sección Frameworks");
     await won.page.locator(".lib-nav").getByRole("button", { name: /FastAPI/ }).click();
@@ -628,7 +800,7 @@ try {
     const rec = { ms: 60000, wpm: 30, acc: 1, ts: 1 };
     const profile = { stage: LANGS.python.stages.length - 1, steps: {}, keys, lessons: [], totals: { n: 0, ms: 0, chars: 0, best: 0 }, score: 0 };
     const viejo = await open(browser, seedState({ lang: "python", profiles: { "python:it": profile }, projects: { p01: rec } }));
-    await viejo.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await viejo.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await viejo.page.locator(".library").waitFor();
     ok(
       (await viejo.page.locator(".lib-nav").getByRole("button", { name: /Django/ }).count()) === 1 && (await viejo.page.locator(".lib-nav").getByRole("button", { name: /FastAPI/ }).count()) === 1,
@@ -637,7 +809,7 @@ try {
     ok(Object.keys((await state(viejo.page)).frameworks).sort().join() === "django,fastapi" && (await state(viejo.page)).frameworksChecked === true, "y quedan guardados para no volver a ocultarse");
     await viejo.ctx.close();
     const nuevo = await open(browser, seedState({ lang: "python", profiles: { "python:it": profile }, projects: { p01: rec }, frameworksChecked: true }));
-    await nuevo.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await nuevo.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await nuevo.page.locator(".library").waitFor();
     ok(!(await nuevo.page.locator(".lib-group-name").allTextContents()).includes("Frameworks"), "con la revisión ya hecha, un proyecto cualquiera en Python no abre nada");
     await nuevo.ctx.close();
@@ -647,8 +819,10 @@ try {
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
     ok(page.url().endsWith("#/practica"), "la URL dice en qué pantalla estás");
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    ok(page.url().endsWith("#/biblioteca/python"), "la Biblioteca suma el tema a la URL");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    ok(page.url().endsWith("#/biblioteca"), "Aprender abre en la Portada (#/biblioteca)");
+    await page.locator(".lib-nav").getByRole("button", { name: /^Python/ }).click();
+    ok(page.url().endsWith("#/biblioteca/python"), "elegir un tema suma el tema a la URL");
     await page.locator(".lib-nav").getByRole("button", { name: /^Git/ }).click();
     await page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
     ok(page.url().endsWith("#/biblioteca/git/clase"), "y la pestaña Clase");
@@ -657,8 +831,12 @@ try {
     await page.goBack();
     ok((await page.locator(".lib-head h3").textContent()) === "Python", "Atrás vuelve al tema anterior");
     await page.goBack();
+    await page.locator(".lib-portada").waitFor();
+    ok(page.url().endsWith("#/biblioteca"), "M7: Atrás desde el primer tema vuelve a Portada y mapa");
+    await page.goBack();
     await page.locator(".code-box").waitFor();
     ok(page.url().endsWith("#/practica"), "y a la pantalla anterior");
+    await page.goForward();
     await page.goForward();
     await page.goForward();
     await page.reload();
@@ -679,15 +857,14 @@ try {
     await page.waitForTimeout(300);
     ok(page.url().endsWith("/clase/6") && (await arriba("#clase-6")) < 120 && ((await page.locator("#clase-6 h4").textContent()) ?? "").includes((await marcada.textContent()) ?? "-"),
       "elegir una sección en el índice baja hasta ella y la URL la sigue");
-    await page.locator(".clase-pie").getByRole("button", { name: /Siguiente/ }).click();
+    await page.locator(".clase-pie").getByRole("button", { name: /Sección siguiente/ }).click();
     await page.waitForTimeout(300);
-    // arranca en el comienzo: la URL no anota ninguna sección del medio
-    ok((await page.locator(".lib-head h3").textContent()) === "JavaScript" && (await page.locator(".clase").count()) === 1 && /#\/biblioteca\/javascript\/clase(\/1)?$/.test(page.url()),
-      "al final de la clase, Siguiente abre la clase del tema que sigue en el índice");
-    // progreso de lectura: retoma en la última sección y la última queda leída al llegar al final
+    ok((await page.locator(".lib-head h3").textContent()) === "Python" && page.url().endsWith("/clase/7") && (await arriba("#clase-7")) < 120,
+      "en la clase, Sección siguiente avanza a la próxima sección del tema");
+    // progreso de lectura: la portada ofrece retomar y la clase arranca en la última sección
     const lect = await open(browser, seedState({ lang: "python", lectura: { python: { leidas: [1], ultima: 5 } } }));
-    await lect.page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
-    await lect.page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
+    await lect.page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await lect.page.locator(".lib-retomar-card", { hasText: "Python" }).click();
     const retoma = await lect.page.waitForFunction(() => location.hash.endsWith("/clase/5"), null, { timeout: 3000 }).then(() => true, () => false) && (await lect.page.locator("#clase-5").evaluate((el) => el.getBoundingClientRect().top)) < 120;
     const n = await lect.page.locator(".clase-seccion").count();
     await lect.page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -779,7 +956,8 @@ try {
   // 12. practicar un ejemplo de la Biblioteca y repasarlo intercalado en las lecciones
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-nav").getByRole("button", { name: /Python/ }).click();
     const entry = page.locator(".lib-entry").first();
     const id = (await entry.getAttribute("id")) ?? "";
     await entry.locator("summary").click();
@@ -804,6 +982,25 @@ try {
     ok(!st.review?.[id] && (await entry.locator(".lib-review").count()) === 0, "se puede quitar una entrada del repaso");
     ok(st.profiles?.["python:it"] === undefined, "practicar desde la Biblioteca no toca el progreso del lenguaje");
     ok(errors.length === 0, `practicar ejemplos sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-search input[type=search]").fill("Retomar y bifurcar sesiones");
+    await page.locator(".lib-search input[type=search]").press("Enter");
+    const entry = page.locator(".lib-entry", { hasText: "Retomar y bifurcar sesiones" }).first();
+    await entry.getByRole("button", { name: "Practicar este ejemplo" }).click();
+    await page.locator(".entry-practice").waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains("ta-hidden"));
+    const comCount = await page.locator(".ep-box .ch.auto.tk-com").count();
+    const epContent = (await page.locator(".ep-box").textContent()) ?? "";
+    const text = (await page.locator(".ep-box").getAttribute("data-text")) ?? "";
+    ok(comCount > 0 && epContent.includes("# elegis la conversacion"), "los comentarios se siguen viendo para leer mientras practicás");
+    ok(!text.includes("#") && text.startsWith("codex resume\n"), "data-text incluye solo los comandos sin obligar a escribir comentarios");
+    await typeLesson(page, text);
+    await page.locator(".ep-result").waitFor({ timeout: 5000 });
+    ok(errors.length === 0, `practicar ejemplo salteando comentarios sin errores${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
   {
@@ -844,7 +1041,7 @@ try {
   // 13. el diálogo de práctica atrapa el foco y respeta el teclado italiano
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "javascript" }));
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     await page.locator(".lib-search input[type=search]").fill("template literals");
     await page.locator(".lib-search input[type=search]").press("Enter");
     const entry = page.locator(".lib-entry", { hasText: "Template literals" }).first();
@@ -892,7 +1089,7 @@ try {
   // 15. ejercicios de memoria: corrección, pista, aviso leve y desbloqueo del nivel siguiente
   {
     const { page, errors, ctx } = await open(browser);
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     const inter = page.getByRole("button", { name: /^Git Intermedio/ });
     ok(await inter.isDisabled(), "el nivel Intermedio arranca bloqueado");
     await page.getByRole("button", { name: /^Git Básico/ }).click();
@@ -929,7 +1126,7 @@ try {
   // 16. atajos de editor: Vim y VS Code con estrellas, desbloqueo y juego de Mac
   {
     const { page, errors, ctx } = await open(browser, seedState({ settings: { vscodeKeys: "pc" } }));
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     ok(await page.getByRole("button", { name: /^Vim Intermedio/ }).isDisabled(), "el nivel Intermedio de Vim arranca bloqueado");
     await page.getByRole("button", { name: /^Vim Básico/ }).click();
     const editor = page.locator(".sc-editor[tabindex]");
@@ -977,7 +1174,7 @@ try {
 
     await page.getByRole("button", { name: "Ajustes" }).click();
     await page.getByRole("button", { name: "Mac", exact: true }).click();
-    await page.locator(".nav").getByRole("button", { name: "Desafíos" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     await page.getByRole("button", { name: /^VS Code Básico/ }).click();
     ok(/mac/i.test((await page.locator(".shortcut .kicker").textContent()) ?? "") && /Alt\+↑/.test((await page.locator(".sc-use").textContent()) ?? ""), "con Mac elegido, el ejercicio usa ese juego de atajos");
     ok(errors.length === 0, `atajos sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
@@ -1008,7 +1205,8 @@ try {
       if (examen) await page.getByRole("button", { name: "Responder", exact: true }).click();
     };
 
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.locator(".iv").waitFor();
 
     // banco
@@ -1057,7 +1255,7 @@ try {
     ok(/^1[45]:\d\d$/.test(((await page.locator(".iv-timer").textContent()) ?? "").trim()), "el reloj arranca en 15 minutos");
     ok((await page.locator(".iv-q .iv-tag").first().textContent()) === "Conducta y trabajo en equipo", "la entrevista abre con una pregunta de conducta");
     ok((await page.getByRole("tab").count()) === 0, "durante la entrevista no hay pestañas para distraerse");
-    await page.locator(".nav").getByRole("button", { name: "Biblioteca" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
     ok(await page.getByText("¿Salir de la entrevista?").isVisible(), "salir a mitad de la entrevista pide confirmar");
     await page.getByRole("button", { name: "Seguir con la entrevista" }).click();
     ok(await page.locator(".iv-live").isVisible(), "seguir con la entrevista no la pierde");
@@ -1093,7 +1291,8 @@ try {
     // persistencia (el guardado va con retraso: se espera a que estén las dos antes de recargar)
     for (let i = 0; i < 50 && Object.keys((await state(page)).interviews).length < 2; i++) await page.waitForTimeout(100);
     await page.reload();
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.getByRole("tab", { name: "Entrevista simulada" }).click();
     await page.locator(".iv-history li").first().waitFor();
     ok((await page.locator(".iv-history li").count()) === 2, "las entrevistas guardadas siguen después de recargar");
@@ -1104,7 +1303,8 @@ try {
   // 17b. el reloj termina la entrevista solo y lo no respondido cuenta como no respondido
   {
     const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }), { clock: true });
-    await page.locator(".nav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
     await page.getByRole("button", { name: "Empezar la entrevista" }).click();
     await page.locator(".iv-live").waitFor();
     await page.clock.fastForward("16:00");
@@ -1113,6 +1313,430 @@ try {
     const recs = Object.values((await state(page)).interviews) as { ok: number; total: number; ms: number }[];
     ok(recs.length === 1 && recs[0].total === 8 && recs[0].ms <= 15 * 60_000, "la entrevista cortada por el reloj se guarda con el tiempo límite");
     ok(errors.length === 0, `reloj de la entrevista sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 18. Hoy (sesión guiada) y enlaces entre clases de la Biblioteca
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python" }));
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".today").waitFor();
+    ok(page.url().endsWith("#/hoy") && (await page.locator(".hoy-card").count()) === 4, "Hoy abre con los 4 pasos encadenados");
+    await page.getByRole("group", { name: "Duración de la sesión" }).getByRole("button", { name: "10 min" }).click();
+    await page.locator(".hoy-card").first().getByRole("button", { name: "Marcar hecho" }).click();
+    ok((await page.locator(".hoy-resumen").textContent())?.includes("1 / 4") === true && (await page.locator(".hoy-card").first().getByRole("button", { name: /Hecho/ }).count()) === 1,
+      "cambiar duración y marcar un paso como hecho actualiza el resumen");
+    await page.locator(".hoy-card").nth(2).getByRole("button", { name: /Abrir clase|Seguir leyendo/ }).click();
+    await page.locator(".clase").waitFor();
+    ok((await page.locator(".lib-head h3").textContent()) === "Python", "desde Hoy el paso de Entender abre directo la clase");
+
+    await page.locator(".lib-nav").getByRole("button", { name: /^Git/ }).click();
+    await page.locator(".lib-clase-toggle").getByRole("tab", { name: /^Clase$/ }).click();
+    await page.locator(".clase-relacionados").waitFor();
+    ok((await page.locator(".clase-relacionados").getByRole("button", { name: /Linux/ }).count()) === 1, "la clase de Git sugiere Linux en 'Antes conviene ver'");
+    await page.locator(".clase-relacionados").getByRole("button", { name: /Linux/ }).click();
+    await page.locator(".lib-head h3", { hasText: "Linux" }).waitFor();
+    ok(page.url().includes("#/biblioteca/linux"), "tocar un chip relacionado abre ese tema");
+
+    // H1: el paso de Memoria desde Hoy abre nivel 0 (Hola mundo), no nivel 1
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-card").nth(3).getByRole("button", { name: "Resolver ahora" }).click();
+    await page.locator(".recall-prompt").waitFor();
+    ok(
+      /Básico/i.test((await page.locator(".recall .kicker").textContent()) ?? "") &&
+        /Hola mundo/i.test((await page.locator(".recall-prompt").textContent()) ?? ""),
+      "H1: Hoy abre el nivel anunciado de Memoria (Python Básico · Hola mundo)",
+    );
+
+    // M6: práctica a medias pide confirmación al navegar y cancelar Atrás conserva la entrada previa del historial
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
+    ok(await page.getByText("¿Salir de la lección?").isVisible(), "M6: cambiar de sección con una lección a medias pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.goBack();
+    ok(await page.getByText("¿Salir de la lección?").isVisible(), "M6: Atrás con una lección a medias pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(150);
+    await page.locator(".nav").getByRole("button", { name: "Progreso" }).click();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.goBack();
+    await page.goBack();
+    ok(page.url().endsWith("#/ajustes"), "M6: cancelar Atrás preserva el historial anterior (#/ajustes)");
+
+    ok(errors.length === 0, `Hoy y enlaces de clase sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 19. Perfil (L2) y sin lenguaje en Hoy (M1) + repaso directo desde Hoy (M4)
+  {
+    const ctx = await browser.newContext({ serviceWorkers: "block" });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(seedState({ lang: null }))] as const);
+    await page.goto(APP);
+    await page.locator(".nav").waitFor();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    ok(page.url().endsWith("#/entrevista"), "M1: sin lenguaje elegido, Resolver abre Entrevistas (vista accesible)");
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-card").nth(3).getByRole("button", { name: "Abrir Entrevistas" }).click();
+    ok(page.url().endsWith("#/entrevista"), "M1: sin lenguaje elegido, Hoy ofrece Entrevistas en lugar de dejar recallSel huérfano");
+    await page.locator(".avatar-btn").click();
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor({ state: "detached" });
+    ok(true, "L2: Editar perfil atrapa el diálogo y cierra con Esc");
+    await ctx.close();
+
+    const py = TOPICS.find((t) => t.id === "python")!;
+    const pyEntryId = entryId(py, py.entries[0]);
+    const rev = await open(browser, seedState({ lang: "python", review: { [pyEntryId]: { box: 0, due: "2020-01-01", n: 1, lapses: 0, ts: 0 } } }));
+    await rev.page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await rev.page.locator(".hoy-card").nth(1).getByRole("button", { name: "Practicar repaso" }).click();
+    await rev.page.locator(".snippet-title.is-review").waitFor({ timeout: 5000 });
+    ok(true, "M4: pulsar Practicar repaso desde Hoy abre directo un ejemplo de repaso");
+    ok(errors.length === 0 && rev.errors.length === 0, "M1/M4/L2 sin errores de consola");
+    await rev.ctx.close();
+  }
+
+  // 20. Variantes de auditoría real en Chromium: guard en desafío y hash manual (M6),
+  //     resumen consistente de sección (M5), foco en Perfil y teclado en Calibración (L2),
+  //     y rechazo seguro al fallar localStorage en importación (M9).
+  {
+    const { page, errors, ctx } = await open(browser, seedState({
+      lang: "python",
+      settings: { userName: "Juan", tutorialDone: true },
+      lectura: { python: { leidas: [1], ultima: 200 } },
+    }));
+
+    // M6: Salir del desafío, error en Precisión perfecta (keystrokes=0 pero Fallos>0),
+    // edición manual del hash y doble Atrás con desafío activo
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
+    await page.locator(".code-panel").waitFor();
+    await focusPractice(page);
+    const chFirst = (await lessonText(page)).trimStart()[0];
+    await page.keyboard.insertText(chFirst === "x" ? "y" : "x"); // fuerza Fallos: 1 con sesión reiniciada a 0 pulsaciones
+    await page.getByText("Fallos: 1").waitFor();
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: Salir del desafío tras fallo en Precisión perfecta pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.evaluate(() => { location.hash = "#/ajustes"; });
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: editar el hash a mano con desafío activo pide confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar edición manual del hash devuelve al desafío");
+    await page.goBack();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras dos Atrás restaura la entrada exacta del desafío");
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: abrir confirmación desde la interfaz y cancelar tras dos Atrás también restaura el desafío");
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.locator(".challenge").first().waitFor();
+
+    // M6: doble Atrás con historial Práctica -> Desafíos -> Práctica mantiene la confirmación al caer en la primera entrada
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
+    await page.locator(".code-panel").waitFor();
+    await focusPractice(page);
+    const chFirst2 = (await lessonText(page)).trimStart()[0];
+    await page.keyboard.insertText(chFirst2 === "x" ? "y" : "x");
+    await page.getByText("Fallos: 1").waitFor();
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo Atrás al mismo hash (#/practica) mantiene abierta la confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras doble Atrás al mismo hash restaura la entrada exacta del desafío");
+
+    // Segundo ciclo de doble Atrás + Cancelar: debe volver a restaurar la entrada 2 (#/practica del desafío), no la 0
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo ciclo de doble Atrás también mantiene abierta la confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/desafios") && (await page.getByText("¿Salir del desafío?").isVisible()), "M6: tras el segundo Cancelar la pila seguía en la entrada 2 (#/desafios al retroceder)");
+
+    // Doble Atrás aterrizando en #/practica (entrada 0) y confirmar "Sí, salir": sale del desafío y remonta práctica limpia con protección activa
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo Atrás tras restaurar sigue pidiendo confirmación");
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.getByRole("button", { name: "Salir del desafío" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor();
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByText("¿Salir de la lección?").waitFor();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.getByRole("heading", { name: "Ajustes" }).waitFor();
+    ok(true, "M6: confirmar 'Sí, salir' tras doble Atrás en #/practica sale del desafío y conserva la protección");
+
+    // M5: ultima=200 consistente entre Hoy, Portada, Clase, /clase/1 explícito y URL normalizada
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-card").nth(2).waitFor();
+    const hoyDetalle = (await page.locator(".hoy-card").nth(2).textContent()) ?? "";
+    ok(/sección 2\)/.test(hoyDetalle), "M5: Hoy anuncia sección 2 cuando ultima=200");
+    await page.locator(".nav").getByRole("button", { name: "Aprender" }).click();
+    await page.locator(".lib-retomar-card").first().waitFor();
+    ok(/Sección 2/.test((await page.locator(".lib-retomar-card").first().textContent()) ?? ""), "M5: Portada anuncia Sección 2 con ultima=200");
+    await page.locator(".lib-retomar-card").first().click();
+    await page.locator(".clase").waitFor();
+    await page.waitForFunction(() => location.hash.endsWith("/clase/2"));
+    ok(page.url().endsWith("#/biblioteca/python/clase/2"), "M5: abrir desde Portada lleva directo a sección 2");
+    await page.evaluate(() => { location.hash = "#/biblioteca/python/clase/1"; });
+    await page.waitForFunction(() => (document.querySelector("#clase-1")?.getBoundingClientRect().top ?? 999) < 120);
+    ok(page.url().endsWith("#/biblioteca/python/clase/1"), "M5: el enlace explícito /clase/1 desplaza a #clase-1 y actualiza la URL");
+    await page.evaluate(() => { location.hash = "#/biblioteca/python/clase/200"; });
+    await page.waitForTimeout(100);
+    ok(!page.url().endsWith("/clase/200"), "M5: hash manual con sección /clase/200 fuera de rango se normaliza");
+
+    // L2: retorno estricto de foco en Perfil y Enter/Espacio + limpieza de tecla muerta en Calibración
+    await page.locator(".avatar-btn").focus();
+    await page.locator(".avatar-btn").click();
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Editar perfil" }).waitFor({ state: "detached" });
+    ok(await page.evaluate(() => document.activeElement?.classList.contains("avatar-btn") === true), "L2: Editar perfil devuelve el foco exacto a .avatar-btn al cerrar con Esc");
+
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByRole("button", { name: "Calibrar teclado" }).click();
+    await page.getByRole("dialog", { name: "Calibrar teclado" }).waitFor();
+    await page.evaluate(() => document.querySelector(".calib")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Dead", code: "Quote", bubbles: true, cancelable: true })));
+    await page.getByText("tecla muerta").waitFor();
+    await page.getByRole("button", { name: "No lo tengo" }).focus();
+    await page.keyboard.press("Space");
+    ok(
+      /2 de \d+/.test((await page.locator(".calib").textContent()) ?? "") &&
+        Object.keys((await state(page)).settings.keymap.it ?? {}).length === 0,
+      "L2: Espacio sobre 'No lo tengo' con tecla muerta pendiente omite sin calibrar",
+    );
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Space");
+    ok(/2 de \d+/.test((await page.locator(".calib").textContent()) ?? ""), "L2: omitir limpia la tecla muerta pendiente y no salta el símbolo siguiente con Espacio");
+    await page.getByRole("button", { name: "Terminar" }).focus();
+    await page.keyboard.press("Space");
+    await page.getByRole("dialog", { name: "Calibrar teclado" }).waitFor({ state: "detached" });
+    ok(true, "L2: Espacio sobre 'Terminar' en Calibración cierra el modal");
+
+    // M9: un evento storage atrasado con un estado viejo (incluso si readRaw falla o falta la clave) no pisa el estado actual
+    await page.evaluate(() => {
+      const viejo = JSON.stringify({ version: 1, lang: "rust", mode: "guided", settings: { userName: "ViejaTab", tutorialDone: true, showSplash: false } });
+      window.dispatchEvent(new StorageEvent("storage", { key: "neontype:v1", newValue: viejo }));
+      const origGet = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (k: string) {
+        if (k === "neontype:v1") throw new DOMException("SecurityError");
+        return origGet.call(this, k);
+      };
+      try {
+        window.dispatchEvent(new StorageEvent("storage", { key: "neontype:v1", newValue: viejo }));
+      } finally {
+        Storage.prototype.getItem = origGet;
+      }
+    });
+    await page.waitForTimeout(80);
+    ok((await page.locator(".uname").textContent()) === "Juan", "M9: evento storage atrasado con lectura válida o fallida no desincroniza el estado");
+
+    // M9: si localStorage falla al guardar el import, conserva el estado anterior y avisa error
+    await page.evaluate(() => {
+      const orig = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k: string, v: string) {
+        if (k === "neontype:v1") throw new DOMException("QuotaExceededError");
+        return orig.call(this, k, v);
+      };
+    });
+    const validBackup = JSON.stringify({ ...seedState({ lang: "python", settings: { userName: "OtroUsuario", tutorialDone: true } }) });
+    await page.locator('input[type="file"][accept="application/json"]').setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(validBackup, "utf8"),
+    });
+    await page.locator(".settings [role='status']").waitFor();
+    const errText = (await page.locator(".settings [role='status']").textContent()) ?? "";
+    ok(
+      /No se pudo importar/i.test(errText) && (await page.locator(".uname").textContent()) === "Juan",
+      "M9: si falla la escritura en localStorage al importar, conserva el estado previo e informa el error",
+    );
+
+    ok(errors.length === 0, `sección 20 (M5/M6/M9/L2) sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 21. Etapa 3: bienvenida resume las 5 zonas y botón "?" abre la guía contextual en cada pantalla
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python", settings: { tutorialDone: false } }));
+    await page.locator(".tour-zones").waitFor();
+    const welcomeText = (await page.locator(".tour-welcome").textContent()) ?? "";
+    ok(
+      ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso"].every((z) => welcomeText.includes(z)),
+      "Etapa 3: la bienvenida resume las 5 zonas de la app",
+    );
+    await page.keyboard.press("Escape");
+    await page.locator(".tour-back").waitFor({ state: "detached" });
+
+    for (const [navLabel, hashPart, expectedKicker] of [
+      ["Hoy", "#/hoy", /TIEMPO DISPONIBLE/],
+      ["Aprender", "#/biblioteca", /BÚSQUEDA GLOBAL/],
+      ["Resolver", "#/desafios", /ZONA RESOLVER/],
+      ["Ajustes", "#/ajustes", /AJUSTES Y COPIAS/],
+    ] as const) {
+      await page.locator(".nav").getByRole("button", { name: navLabel }).click();
+      await page.waitForFunction((part) => location.hash.startsWith(part), hashPart);
+      const helpBtn = page.getByRole("button", { name: "Guía de esta pantalla" });
+      await helpBtn.focus();
+      await helpBtn.click();
+      await page.locator(".tour-spot").waitFor();
+      const cardTxt = (await page.locator(".tour-card").textContent()) ?? "";
+      ok(expectedKicker.test(cardTxt), `Etapa 3: guía contextual '?' en ${navLabel} abre el foco correcto`);
+      await page.keyboard.press("Escape");
+      await page.locator(".tour").waitFor({ state: "detached" });
+      ok(
+        await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Guía de esta pantalla"),
+        `Etapa 3: cerrar la guía en ${navLabel} con Esc devuelve el foco al botón '?'`,
+      );
+    }
+
+    // Etapa 3: botón "?" desaparece durante sesión de práctica activa o entrevista simulada en vivo
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".code-box").waitFor();
+    ok((await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 1, "Etapa 3: '?' visible en Práctica sin pulsaciones");
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    ok(true, "Etapa 3: '?' se oculta mientras hay una lección en curso");
+    await page.locator(".zone-subnav").getByRole("button", { name: "Práctica" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.waitForTimeout(100);
+    ok(
+      (await page.getByText("¿Salir de la lección?").count()) === 0 &&
+        (await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0,
+      "Etapa 3: pulsar la vista activa durante una lección no abre confirmación ni muestra '?'",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByText("¿Salir de la lección?").waitFor();
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    ok((await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0, "Etapa 3: cancelar salida a Ajustes mantiene la sesión activa sin '?'");
+    await focusPractice(page);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor();
+    ok(true, "Etapa 3: '?' reaparece al reiniciar la lección");
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.getByRole("button", { name: "Empezar la entrevista" }).click();
+    await page.locator(".iv-live").waitFor();
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.waitForTimeout(100);
+    ok(
+      (await page.getByText("¿Salir de la entrevista?").count()) === 0 &&
+        (await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0,
+      "Etapa 3: pulsar Entrevistas en entrevista activa no desactiva la confirmación ni muestra '?'",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.getByText("¿Salir de la entrevista?").waitFor();
+    await page.getByRole("button", { name: "Seguir con la entrevista" }).click();
+    ok(true, "Etapa 3: '?' se oculta también durante una entrevista simulada");
+
+    ok(errors.length === 0, `Etapa 3 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 22. Etapa 4: puente discreto al portfolio y copiar resumen offline en Hoy y Práctica
+  {
+    const { page, errors, ctx } = await open(browser, seedState({
+      lang: "python",
+      settings: { userName: "SecretoPrivado", tutorialDone: true },
+      hoy: { "2026-11-29": { minutos: 20, hechos: ["calentamiento"] } },
+    }));
+
+    // Pie y Acerca de enlazan al portfolio con noopener noreferrer
+    const footerLink = page.locator(".footer a.footer-link");
+    ok(
+      (await footerLink.getAttribute("href")) === "https://jcg-torino.vercel.app" &&
+        (await footerLink.getAttribute("target")) === "_blank" &&
+        ((await footerLink.getAttribute("rel")) ?? "").includes("noopener") &&
+        ((await footerLink.getAttribute("rel")) ?? "").includes("noreferrer"),
+      "Etapa 4: el enlace al portfolio en Footer abre en pestaña nueva con noopener noreferrer",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    const aboutPortfolio = page.locator(".about-links a").first();
+    const aboutRepo = page.locator(".about-links a").nth(1);
+    ok(
+      (await aboutPortfolio.getAttribute("href")) === "https://jcg-torino.vercel.app" &&
+        (await aboutRepo.getAttribute("href")) === "https://github.com/juancruzgentile/N.E.O.-type" &&
+        ((await aboutPortfolio.getAttribute("rel")) ?? "").includes("noreferrer") &&
+        ((await aboutRepo.getAttribute("rel")) ?? "").includes("noreferrer"),
+      "Etapa 4: Acerca de enlaza portfolio y repositorio con rel seguro",
+    );
+
+    // Captura de portapapeles sin usar red
+    await page.evaluate(() => {
+      (window as unknown as { __copiedTexts: string[] }).__copiedTexts = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            (window as unknown as { __copiedTexts: string[] }).__copiedTexts.push(text);
+          },
+        },
+      });
+    });
+
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-share").getByRole("button", { name: "Copiar resumen" }).click();
+    await page.locator(".hoy-share [role='status']").waitFor();
+    const copiedHoy = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts.at(-1) ?? "");
+    ok(
+      copiedHoy.includes("N.E.O.-type") &&
+        copiedHoy.includes("Bloques listos:") &&
+        copiedHoy.split("\n").at(-1) === PORTFOLIO_URL &&
+        !copiedHoy.includes("SecretoPrivado"),
+      "Etapa 4: Copiar resumen en Hoy genera texto con avance y enlace al portfolio sin PII",
+    );
+
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".code-box").waitFor();
+    await focusPractice(page);
+    await typeLesson(page, await lessonText(page));
+    await page.locator(".panel-foot").getByRole("button", { name: "Copiar resumen" }).waitFor();
+    await page.locator(".panel-foot").getByRole("button", { name: "Copiar resumen" }).click();
+    await page.locator(".panel-foot .hoy-copy-msg").waitFor();
+    const copiedPractice = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts.at(-1) ?? "");
+    ok(
+      copiedPractice.includes("WPM") &&
+        copiedPractice.includes("%") &&
+        copiedPractice.split("\n").at(-1) === PORTFOLIO_URL &&
+        !copiedPractice.includes("SecretoPrivado"),
+      "Etapa 4: Copiar resumen tras completar lección incluye métricas y enlace al portfolio sin PII",
+    );
+
+    ok(errors.length === 0, `Etapa 4 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
 } finally {

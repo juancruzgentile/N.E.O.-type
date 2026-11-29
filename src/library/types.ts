@@ -1,4 +1,4 @@
-import type { LangId } from "../types";
+import type { CodeLangId, LangId } from "../types";
 
 export type Level = "basico" | "intermedio" | "avanzado";
 
@@ -47,6 +47,22 @@ export interface Topic {
   /** clase completa aparte (teoría + práctica), si el tema tiene una */
   clase?: Clase;
 }
+
+/** Lo liviano de un tema: alcanza para listarlo sin cargar su contenido. Se genera con `npm run catalogo`. */
+export interface TemaCatalogo extends Pick<Topic, "id" | "name" | "group" | "emblem" | "badge" | "color" | "hl"> {
+  entradas: number;
+  /** nombre de la pestaña de la clase, si el tema tiene una */
+  clase?: string;
+  /** cantidad total de secciones de la clase */
+  secciones?: number;
+  /** ids de las entradas sin el comienzo `lib-<tema>-`: el repaso sabe de qué tema es cada una sin cargarlo */
+  ids: string[];
+  /** solo frameworks: lenguajes y proyectos que lo abren */
+  langs?: CodeLangId[];
+  projects?: string[];
+}
+
+export type FrameworkCatalogo = TemaCatalogo & { langs: CodeLangId[]; projects: string[] };
 
 /** Temas que se van a sumar. */
 export interface Soon {

@@ -7,11 +7,13 @@ import { KeyLearner, LAYOUTS, comboMap, comboText, keyLabel, layoutFor, readKey 
 import { dropSymbol, keyHit, spark, wave } from "../fx/fx";
 import { makeRng } from "../gen/base";
 import { TypingSession } from "../engine/session";
+import { copiarTexto, resumenPractica } from "../engine/resumen";
 import {
   addTotals, applySamples, applyStep, buildLesson, canUnlock, lessonScore, nextStage, pickFocus, playableChars, stageInfos,
 } from "../engine/stats";
 import { getProfile, profileKey, streakDays, today } from "../store";
-import { PASS_ACC, grade, pickDue, reviewLesson, whenText } from "../review/review";
+import { PASS_ACC, cargarRepaso, grade, pickDue, reviewLesson, whenText } from "../review/review";
+import { temasVisibles } from "../library/unlock";
 import { sound } from "../sound";
 import { CodeView } from "./CodeView";
 import { FINGER_COLORS, Keyboard } from "./Keyboard";
@@ -27,6 +29,9 @@ interface Props {
   lang: LangId;
   challenge: Challenge | null;
   onExitChallenge: () => void;
+  onBusy?: (busy: boolean) => void;
+  startReview?: number;
+  onConsumeStartReview?: () => void;
 }
 
 interface Finished {
@@ -39,7 +44,7 @@ interface Finished {
 
 const challengeKey = (lang: LangId, c: Challenge) => `${lang}:${c.kind === "sprint" ? `sprint${c.seconds}` : "perfect"}`;
 
-export function PracticeView({ state, update, lang, challenge, onExitChallenge }: Props) {
+export function PracticeView({ state, update, lang, challenge, onExitChallenge, onBusy, startReview, onConsumeStartReview }: Props) {
   const settings = state.settings;
   const layout = layoutFor(settings);
   const profile = getProfile(state, lang);
@@ -60,9 +65,13 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
     [lang, settings.layout, settings.excludeMissing, settings.minSamples, settings.targetWpm, settings.minAccuracy, settings.distro, settings.dbEngine, mode],
   );
 
-  // repaso intercalado: cada 2 a 4 lecciones, si hay algo de la Biblioteca que toca hoy
+  // repaso intercalado: cada 2 a 4 lecciones, si hay algo visible de la Biblioteca que toca hoy
+  const visibleTopics = useMemo(() => new Set(temasVisibles(state).map((t) => t.id)), [state]);
+  const visibleTopicsRef = useRef(visibleTopics);
+  visibleTopicsRef.current = visibleTopics;
   const reviewRef = useRef(state.review);
   reviewRef.current = state.review;
+  useEffect(() => void cargarRepaso(reviewRef.current, today(), visibleTopicsRef.current), []);
   const sinceReview = useRef(0);
   const reviewGap = useRef(2 + Math.floor(rng.current() * 3));
   const nextLesson = useCallback(
@@ -75,7 +84,11 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
           const kb = st.excludeMissing ? layoutFor(st) : null;
           const skip: string[] = [];
           let rl: Lesson | null = null;
-          for (let id = pickDue(reviewRef.current, lang, today()); id && !rl; id = pickDue(reviewRef.current, lang, today(), skip)) {
+          for (
+            let id = pickDue(reviewRef.current, lang, today(), skip, visibleTopicsRef.current);
+            id && !rl;
+            id = pickDue(reviewRef.current, lang, today(), skip, visibleTopicsRef.current)
+          ) {
             rl = reviewLesson(id, kb);
             skip.push(id);
           }
@@ -91,9 +104,14 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
     [challenge, lang, make],
   );
 
+  const sessionOpts = (l: Lesson) => (l.review ? { skipComments: l.hl ?? lang } : undefined);
   const [lesson, setLesson] = useState<Lesson>(() => make(profile));
   const [reviewNote, setReviewNote] = useState<string | null>(null);
-  const session = useRef(new TypingSession(lesson.text));
+  const [loadingReview, setLoadingReview] = useState(false);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  const session = useRef(new TypingSession(lesson.text, sessionOpts(lesson)));
   const [version, setVersion] = useState(0);
   const [focused, setFocused] = useState(false);
   const [shake, setShake] = useState(false);
@@ -124,10 +142,10 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
   const sprint = useRef({ chars: 0, errors: 0, correct: 0, running: false, samples: [] as Sample[] });
 
   const loadLesson = useCallback((l: Lesson) => {
-    session.current = new TypingSession(l.text);
+    session.current = new TypingSession(l.text, l.review ? { skipComments: l.hl ?? lang } : undefined);
     setLesson(l);
     setVersion((v) => v + 1);
-  }, []);
+  }, [lang]);
 
   // reconstruye al cambiar lenguaje, layout, modo o desafío
   useEffect(() => {
@@ -138,6 +156,57 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
     setPerfectFails(0);
     loadLesson(make(profileRef.current));
   }, [make, challenge, loadLesson]);
+
+  // M4: desde Hoy ("Practicar repaso"), carga el tema pendiente y arranca directo en el ejemplo de repaso
+  useEffect(() => {
+    if (!startReview || challenge) return;
+    let alive = true;
+    const dia = today();
+    setLoadingReview(true);
+    void cargarRepaso(reviewRef.current, dia, visibleTopicsRef.current).then(() => {
+      if (!alive) return;
+      setLoadingReview(false);
+      const st = settingsRef.current;
+      const kb = st.excludeMissing ? layoutFor(st) : null;
+      const skip: string[] = [];
+      let rl: Lesson | null = null;
+      for (
+        let id = pickDue(reviewRef.current, lang, dia, skip, visibleTopicsRef.current);
+        id && !rl;
+        id = pickDue(reviewRef.current, lang, dia, skip, visibleTopicsRef.current)
+      ) {
+        rl = reviewLesson(id, kb);
+        skip.push(id);
+      }
+      if (rl) {
+        if (session.current.keystrokes > 0) {
+          sinceReview.current = reviewGap.current + 1;
+          setReviewNote("Repaso pendiente listo: aparece en la próxima lección.");
+        } else {
+          sinceReview.current = 0;
+          loadLesson(rl);
+        }
+      }
+      onConsumeStartReview?.();
+    });
+    return () => {
+      alive = false;
+      setLoadingReview(false);
+    };
+  }, [startReview, challenge, lang, loadLesson, onConsumeStartReview]);
+
+  // avisa a App si hay una lección o desafío con pulsaciones sin terminar o fallos acumulados en Precisión perfecta (M6)
+  const isBusy =
+    !finished &&
+    (challenge?.kind === "sprint"
+      ? sprintRunning
+      : challenge?.kind === "perfect"
+        ? perfectFails > 0 || (session.current.keystrokes > 0 && !session.current.done)
+        : session.current.keystrokes > 0 && !session.current.done);
+  useEffect(() => {
+    onBusy?.(isBusy);
+  }, [isBusy, version, perfectFails, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const focusInput = useCallback(() => taRef.current?.focus(), []);
 
@@ -328,21 +397,22 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
         setTimeout(() => setShake(false), 160);
         if (challenge?.kind === "perfect") {
           setPerfectFails((n) => n + 1);
-          session.current = new TypingSession(s.text);
+          session.current = new TypingSession(s.text, lesson.review ? { skipComments: lesson.hl ?? lang } : undefined);
         }
       } else if (res !== "ignored" && settings.sound) sound.key();
       setVersion((v) => v + 1);
       // un error en el último carácter también cierra el texto (salvo en "perfecta", que ya reinició)
       if (res !== "ignored" && session.current.done) onLessonDone();
     },
-    [challenge, combos, finished, onLessonDone, settings.errorMode, settings.sound, unlock, unlockStep],
+    [challenge, combos, finished, lang, lesson.hl, lesson.review, onLessonDone, settings.errorMode, settings.sound, unlock, unlockStep],
   );
 
   const restart = useCallback(() => {
-    session.current = new TypingSession(lesson.text);
+    session.current = new TypingSession(lesson.text, lesson.review ? { skipComments: lesson.hl ?? lang } : undefined);
+    if (challenge?.kind === "perfect") setPerfectFails(0);
     setVersion((v) => v + 1);
     focusInput();
-  }, [focusInput, lesson.text]);
+  }, [challenge, focusInput, lang, lesson.hl, lesson.review, lesson.text]);
 
   const skip = useCallback(() => {
     loadLesson(nextLesson(profileRef.current));
@@ -443,6 +513,13 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
     for (const ch of data) handleChar(ch);
   };
 
+  const copySummary = useCallback(async (texto: string) => {
+    const ok = await copiarTexto(texto);
+    setCopyNote(ok ? "✓ Resumen copiado" : "No se pudo copiar");
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyNote(null), 3000);
+  }, []);
+
   const s = session.current;
   const next = s.done ? null : s.text[s.pos];
   const infos = useMemo(
@@ -486,7 +563,7 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
           <span className="kind">{lesson.label ?? (lesson.kind === "drill" ? "EJERCICIO" : "FUNCIÓN")}</span>
           {lesson.title}
         </div>
-        <div data-text={lesson.text} className={"code-box" + (focused ? " typing" : "")} onMouseDown={(e) => { e.preventDefault(); focusInput(); }}>
+        <div data-text={session.current.typeableText} className={"code-box" + (focused ? " typing" : "")} onMouseDown={(e) => { e.preventDefault(); focusInput(); }}>
           <textarea
             ref={taRef}
             className="ta-hidden"
@@ -513,7 +590,9 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
           )}
         </div>
         <div className="panel-foot">
-          {learnedNote ? (
+          {loadingReview ? (
+            <span className="last" role="status">Cargando repaso pendiente…</span>
+          ) : learnedNote ? (
             <span className="last">{learnedNote}</span>
           ) : reviewNote ? (
             <span className="last">{reviewNote}</span>
@@ -528,6 +607,25 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
           <span>
             {langInfo.name} · teclado {layout.short}
           </span>
+          {copyNote && <span className="hoy-copy-msg" role="status" aria-live="polite">{copyNote}</span>}
+          {!challenge && lastRes && (
+            <button
+              className="btn small"
+              onClick={() =>
+                void copySummary(resumenPractica({
+                  langName: langInfo.name,
+                  layoutShort: layout.short,
+                  wpm: lastRes.wpm,
+                  acc: lastRes.acc,
+                  score: lastRes.score,
+                  streak,
+                }))
+              }
+              title="Copia el resumen de tu última lección"
+            >
+              Copiar resumen
+            </button>
+          )}
           <button className="btn small" onClick={restart} title="Reiniciar (Esc)"><IconRefresh size={16} /> Reiniciar</button>
           {!challenge && <button className="btn small" onClick={skip} title="Otra lección"><IconSkip size={16} /> Otra</button>}
           {challenge && <button className="btn small" onClick={onExitChallenge}>Salir del desafío</button>}
@@ -578,8 +676,25 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge }
             <div className="big" style={{ letterSpacing: 2 }}>{Math.round(finished.wpm)} WPM</div>
             <p>{finished.title} · precisión {(finished.acc * 100).toFixed(1)}%</p>
             {finished.best && !finished.record && <p>Tu récord: {Math.round(finished.best.wpm)} WPM</p>}
+            {copyNote && <p className="hoy-copy-msg" role="status" aria-live="polite">{copyNote}</p>}
             <div className="actions">
               <button className="btn primary" onClick={repeatChallenge}>Repetir</button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void copySummary(resumenPractica({
+                    langName: langInfo.name,
+                    layoutShort: layout.short,
+                    wpm: finished.wpm,
+                    acc: finished.acc,
+                    challengeTitle: finished.title,
+                    record: finished.record,
+                  }))
+                }
+              >
+                Copiar resumen
+              </button>
               <button className="btn" onClick={onExitChallenge}>Volver a desafíos</button>
             </div>
           </div>

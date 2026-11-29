@@ -11,7 +11,10 @@ algoritmos de 12 lenguajes, con un modo adaptativo que te hace practicar cada s�
 ![Offline](https://img.shields.io/badge/funciona-sin%20internet-2bff9a)
 [![CI](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/ci.yml/badge.svg)](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/codeql.yml/badge.svg)](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/codeql.yml)
+[![Pages](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/pages.yml/badge.svg)](https://github.com/juancruzgentile/N.E.O.-type/actions/workflows/pages.yml)
 ![License](https://img.shields.io/badge/licencia-MIT-yellow)
+
+▶ **[Probar N.E.O.-type online en GitHub Pages](https://juancruzgentile.github.io/N.E.O.-type/)** · [Portfolio de Juan Cruz Gentile](https://jcg-torino.vercel.app)
 
 ![Práctica](docs/practica.jpg)
 
@@ -88,7 +91,7 @@ así de paso se aprende algo.
   avatares que trae), y un menú para ir a cada sección. El botón Menú te devuelve ahí, después de confirmar.
 - **Tutorial de bienvenida**: un mensaje inicial y un recorrido corto por la pantalla de práctica. Se maneja con el
   teclado y se puede repetir desde Ajustes.
-- **100 % offline**: el build es un único `NeonType.html` que se abre con doble clic. Tu progreso queda en tu navegador.
+- **100 % offline**: funciona tanto desde el único `NeonType.html` (se abre con doble clic) como desde su [versión web en GitHub Pages](https://juancruzgentile.github.io/N.E.O.-type/) (`dist-web/`, instalable con Service Worker para usarla sin internet). Tu progreso queda en tu navegador.
 
 <table>
   <tr>
@@ -115,14 +118,16 @@ así de paso se aprende algo.
 
 ## Empezar
 
-Requiere [Node.js](https://nodejs.org). Te recomiendo una versión LTS con soporte, como Node 24 o 26. El mínimo es 22.12, porque lo exige Vite 7. Node 20
+La forma más rápida es abrir la [versión web en GitHub Pages](https://juancruzgentile.github.io/N.E.O.-type/) directo en el navegador, sin instalar nada (y podés guardar toda la Biblioteca offline desde **Ajustes**).
+
+Si preferís compilarlo en tu máquina, requiere [Node.js](https://nodejs.org). Te recomiendo una versión LTS con soporte, como Node 24 o 26. El mínimo es 22.12, porque lo exige Vite 7. Node 20
 todavía lo compila, pero ya no recibe parches de seguridad, así que no lo cuento como soportado.
 
 ```bash
 git clone https://github.com/juancruzgentile/N.E.O.-type.git
 cd N.E.O.-type
 npm ci             # instala exactamente lo del lockfile, sin scripts de instalación
-npm run build      # genera NeonType.html, autocontenido
+npm run build      # genera NeonType.html (autocontenido) y dist-web/ (PWA para la web)
 ```
 
 Abrí `NeonType.html` con doble clic. Para desarrollar con recarga en caliente: `npm run dev`.
@@ -140,7 +145,7 @@ Si no querés usar la terminal, tenés estos scripts:
 | Comando | Qué hace |
 | --- | --- |
 | `npm run dev` | Servidor de desarrollo |
-| `npm run build` | Typecheck + build de un solo archivo (`dist/index.html` → `NeonType.html`) |
+| `npm run build` | Typecheck + build de un solo archivo (`dist/index.html` → `NeonType.html`) + build web en `dist-web/` |
 | `npm run check` | Genera miles de fragmentos y verifica que ninguno use símbolos fuera de la ruta de su lenguaje |
 | `npm test` | Corre todas las pruebas de abajo |
 | `npm run test:logic` | Progreso, desbloqueos, logros, resaltado, canciones guardadas, ejercicios de memoria y atajos de editor |

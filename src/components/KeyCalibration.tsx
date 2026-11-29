@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { AppState, LearnedKey } from "../types";
 import { LANG_ORDER, TRACK_ORDER, allChars } from "../data/curriculum";
 import { LAYOUTS, comboMap, comboText, isLearnable, layoutFor, readKey } from "../data/layouts";
+import { useModalFocus } from "./useModalFocus";
 
 type Update = (fn: (s: AppState) => AppState) => void;
 
@@ -28,7 +29,12 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
   const [i, setI] = useState(0);
   const [msg, setMsg] = useState<string | null>(null);
   const [changed, setChanged] = useState(0);
-  const deadRef = useRef<LearnedKey | null>(null);
+  const deadRef = useRef<{ target: string; key: LearnedKey } | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useModalFocus(boxRef);
+  useEffect(() => {
+    deadRef.current = null;
+  }, [i]);
   const layout = layoutFor(state.settings);
   const target = symbols[i];
   const done = i >= symbols.length;
@@ -49,22 +55,26 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
   };
 
   useEffect(() => {
-    if (done) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
         return;
       }
+      if (done) return;
       if (["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Tab"].includes(e.key)) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("button, a, input, select, textarea") && (e.key === "Enter" || e.code === "Space")) {
+        return;
+      }
       e.preventDefault();
       if (e.key === "Dead") {
-        deadRef.current = { code: e.code, shift: e.shiftKey, altgr: e.getModifierState("AltGraph") || e.altKey, dead: true };
+        deadRef.current = { target, key: { code: e.code, shift: e.shiftKey, altgr: e.getModifierState("AltGraph") || e.altKey, dead: true } };
         setMsg("Es una tecla muerta: ahora apretá Espacio.");
         return;
       }
-      if (deadRef.current && e.code === "Space") {
-        const k = deadRef.current;
+      if (deadRef.current && deadRef.current.target === target && e.code === "Space") {
+        const k = deadRef.current.key;
         deadRef.current = null;
         save(target, k);
         return;
@@ -81,7 +91,7 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
 
   return createPortal(
     <div className="modal-back" onClick={onClose}>
-      <div className="frame glow modal calib" role="dialog" aria-label="Calibrar teclado" onClick={(e) => e.stopPropagation()}>
+      <div ref={boxRef} className="frame glow modal calib" role="dialog" aria-modal="true" aria-label="Calibrar teclado" onClick={(e) => e.stopPropagation()}>
         <div className="kicker">Calibrar teclado · {LAYOUTS[id].name}</div>
         {done ? (
           <>
@@ -104,8 +114,8 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
             <p className="calib-msg" aria-live="polite">{msg ?? " "}</p>
             <div className="progress"><span style={{ width: `${(i / symbols.length) * 100}%` }} /></div>
             <div className="actions">
-              {i > 0 && <button className="btn" onClick={() => { setMsg(null); setI((n) => n - 1); }}>Atrás</button>}
-              <button className="btn" onClick={() => { setMsg(null); setI((n) => n + 1); }}>No lo tengo</button>
+              {i > 0 && <button className="btn" onClick={() => { deadRef.current = null; setMsg(null); setI((n) => n - 1); }}>Atrás</button>}
+              <button className="btn" onClick={() => { deadRef.current = null; setMsg(null); setI((n) => n + 1); }}>No lo tengo</button>
               <button className="btn" onClick={onClose}>Terminar</button>
             </div>
           </>

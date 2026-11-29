@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppState, LangId, Profile, Settings } from "./types";
 import { emptyProfile } from "./engine/stats";
 import { stageCount } from "./data/curriculum";
-import { MAX_IMPORT_BYTES, byteLength, sanitizeState } from "./sanitize";
+import { MAX_IMPORT_BYTES, byteLength, isValidDate, sanitizeState } from "./sanitize";
 
 const KEY = "neontype:v1";
 
@@ -49,6 +49,7 @@ export const initialState = (): AppState => ({
   frameworks: {},
   frameworksChecked: false,
   lectura: {},
+  hoy: {},
 });
 
 const stagesOf = (l: LangId) => stageCount(l);
@@ -84,8 +85,18 @@ function readRaw(): string | null {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Partes del estado que se combinan clave por clave. */
-const MAPS = ["settings", "profiles", "days", "challenges", "projects", "review", "recall", "shortcuts", "achievements", "interviewReview", "interviews", "frameworks", "lectura"] as const;
+/** Partes del estado que se combinan clave por clave (`lectura` y `hoy` se fusionan campo a campo). */
+const MAPS = ["settings", "profiles", "days", "challenges", "projects", "review", "recall", "shortcuts", "achievements", "interviewReview", "interviews", "frameworks"] as const;
+const HOY_PASOS = ["calentamiento", "repaso", "nuevo", "memoria"] as const;
+export const HOY_MAX_DIAS = 400;
+
+/** Conserva los 400 días válidos más recientes de `hoy`. */
+export function trimHoy(hoy: AppState["hoy"]): AppState["hoy"] {
+  const keys = Object.keys(hoy).filter(isValidDate).sort().slice(-HOY_MAX_DIAS);
+  const out: AppState["hoy"] = {};
+  for (const k of keys) out[k] = hoy[k];
+  return out;
+}
 
 /**
  * Combina los cambios de esta ventana (`ours`) con los de otra (`theirs`),
@@ -109,6 +120,49 @@ export function mergeStates(base: AppState, ours: AppState, theirs: AppState): A
     }
     (out as unknown as Record<string, unknown>)[k] = merged;
   }
+
+  // lectura: une secciones leídas y respeta cambios en ultima
+  const mergedLect: AppState["lectura"] = { ...theirs.lectura };
+  for (const id of new Set([...Object.keys(base.lectura), ...Object.keys(ours.lectura)])) {
+    const b = base.lectura[id];
+    const o = ours.lectura[id];
+    const t = theirs.lectura[id];
+    if (!o) {
+      if (b && same(t, b)) delete mergedLect[id];
+      continue;
+    }
+    const baseLeidas = new Set(b?.leidas ?? []);
+    const mergedLeidas = new Set(t?.leidas ?? []);
+    for (const n of o.leidas) mergedLeidas.add(n);
+    for (const n of baseLeidas) if (!o.leidas.includes(n)) mergedLeidas.delete(n);
+    const ultima = o.ultima !== (b?.ultima ?? 1) ? o.ultima : (t?.ultima ?? o.ultima);
+    mergedLect[id] = { leidas: [...mergedLeidas].sort((a, b2) => a - b2), ultima };
+  }
+  out.lectura = mergedLect;
+
+  // hoy: combina minutos y hechos paso a paso sin perder ediciones concurrentes del mismo día
+  const mergedHoy: AppState["hoy"] = { ...theirs.hoy };
+  for (const dia of new Set([...Object.keys(base.hoy), ...Object.keys(ours.hoy)])) {
+    const b = base.hoy[dia];
+    const o = ours.hoy[dia];
+    const t = theirs.hoy[dia];
+    if (!o) {
+      if (b && same(t, b)) delete mergedHoy[dia];
+      continue;
+    }
+    const baseMin = b?.minutos ?? 20;
+    const minutos = o.minutos !== baseMin ? o.minutos : (t?.minutos ?? o.minutos);
+    const baseHechos = new Set(b?.hechos ?? []);
+    const nextHechos = new Set(t?.hechos ?? []);
+    for (const h of o.hechos) if (!baseHechos.has(h)) nextHechos.add(h);
+    for (const h of baseHechos) if (!o.hechos.includes(h)) nextHechos.delete(h);
+    const hechos = [
+      ...HOY_PASOS.filter((p) => nextHechos.has(p)),
+      ...[...nextHechos].filter((p) => !(HOY_PASOS as readonly string[]).includes(p)),
+    ];
+    mergedHoy[dia] = { minutos, hechos };
+  }
+  out.hoy = trimHoy(mergedHoy);
   return out;
 }
 
@@ -156,6 +210,10 @@ export function parseBackup(json: string): AppState {
   return clean(parsed);
 }
 
+export type ImportResult =
+  | { ok: true; persisted: true }
+  | { ok: false; persisted: false; reason: "invalid" | "storage"; message: string };
+
 export function useAppState() {
   // último contenido de localStorage que esta ventana conoce, y el estado que representa
   const known = useRef<string | null>(null);
@@ -169,14 +227,17 @@ export function useAppState() {
   });
   const [saved, setSaved] = useState(true);
 
-  // otra ventana guardó: se suman sus cambios sin pisar los de esta
+  // otra ventana guardó: se suman sus cambios sin pisar los de esta (ignorando avisos viejos si localStorage ya cambió)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== KEY || e.newValue === null || e.newValue === known.current) return;
-      const theirs = fromStorage(e.newValue);
+      if (e.key !== KEY || e.newValue === null) return;
+      const currentRaw = readRaw();
+      if (currentRaw === null || e.newValue !== currentRaw) return;
+      if (currentRaw === known.current) return;
+      const theirs = fromStorage(currentRaw);
       if (!theirs) return;
       const b = base.current ?? theirs;
-      known.current = e.newValue;
+      known.current = currentRaw;
       base.current = theirs;
       setState((ours) => mergeStates(b, ours, theirs));
     };
@@ -220,7 +281,30 @@ export function useAppState() {
   const update = useCallback((fn: (s: AppState) => AppState) => setState(fn), []);
 
   const exportJson = useCallback(() => serializeState(state), [state]);
-  const importJson = useCallback((json: string) => setState(parseBackup(json)), []);
+  const importJson = useCallback((json: string): ImportResult => {
+    let parsed: AppState;
+    try {
+      parsed = parseBackup(json);
+    } catch (e) {
+      return { ok: false, persisted: false, reason: "invalid", message: (e as Error).message };
+    }
+    const serialized = JSON.stringify(parsed);
+    try {
+      localStorage.setItem(KEY, serialized);
+      known.current = serialized;
+      base.current = parsed;
+      setSaved(true);
+      setState(parsed);
+      return { ok: true, persisted: true };
+    } catch {
+      return {
+        ok: false,
+        persisted: false,
+        reason: "storage",
+        message: "No se pudo guardar en este navegador (sin espacio o almacenamiento bloqueado). Conservamos tu progreso anterior.",
+      };
+    }
+  }, []);
 
   return { state, update, saved, exportJson, importJson };
 }

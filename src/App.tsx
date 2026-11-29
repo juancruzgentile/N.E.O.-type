@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AvisoVersion } from "./components/AvisoVersion";
 import type { LangId, View } from "./types";
 import { useAppState } from "./store";
 import { onReducedMotionChange, reducedMotion, setFxEnabled } from "./fx/fx";
@@ -14,9 +15,10 @@ import { findSet } from "./shortcuts/exercises";
 import { findRecall } from "./recall/exercises";
 import { PROJECTS } from "./projects/projects";
 import { AchBadge } from "./components/AchBadge";
-import { Footer, Header, MobileNav, Sidebar } from "./components/Chrome";
+import { Footer, Header, MobileNav, Sidebar, ZoneSubNav } from "./components/Chrome";
 import { useMusicInit } from "./components/MusicPlayer";
-import { Tutorial } from "./components/Tutorial";
+import { TodayView } from "./components/TodayView";
+import { Tutorial, zoneTourSteps } from "./components/Tutorial";
 import { type Challenge, PracticeView } from "./components/PracticeView";
 import { AchievementsView } from "./components/AchievementsView";
 import { ChallengesView } from "./components/ChallengesView";
@@ -27,7 +29,7 @@ import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { InterviewView } from "./components/InterviewView";
 import { frameworksToGrant } from "./library/unlock";
-import { readHash, viewHash, writeHash } from "./route";
+import { consumeHashNavDetail, ensureHistoryIdx, readHash, restoreHistoryTo, viewHash, writeHash } from "./route";
 import { Movimiento } from "./anim/Animacion";
 
 export default function App() {
@@ -40,25 +42,49 @@ export default function App() {
   // true cuando el menú se abre desde la app (no al arrancar)
   const [fromApp, setFromApp] = useState(false);
   // proyecto abierto y si tiene un intento a medias (para preguntar antes de salir)
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const syncBusy = useCallback(() => {
+    setSessionBusy(projectBusy.current || interviewBusy.current || practiceBusy.current);
+  }, []);
   const [projectId, setProjectId] = useState<string | null>(null);
   const projectBusy = useRef(false);
   const onProjectBusy = useCallback((b: boolean) => {
     projectBusy.current = b;
-  }, []);
+    syncBusy();
+  }, [syncBusy]);
   // entrevista simulada en curso
   const interviewBusy = useRef(false);
   const onInterviewBusy = useCallback((b: boolean) => {
     interviewBusy.current = b;
-  }, []);
+    syncBusy();
+  }, [syncBusy]);
+  // lección o desafío con pulsaciones activas
+  const practiceBusy = useRef(false);
+  const onPracticeBusy = useCallback((b: boolean) => {
+    practiceBusy.current = b;
+    syncBusy();
+  }, [syncBusy]);
+  // pedidos de arranque directo de repaso desde Hoy (M4)
+  const [practiceReviewReq, setPracticeReviewReq] = useState(0);
+  const [interviewReviewReq, setInterviewReviewReq] = useState(0);
   // ejercicios de memoria abiertos (n cambia para volver a empezar el mismo nivel)
   const [recallSel, setRecallSel] = useState<{ topic: string; level: number; n: number } | null>(null);
   const [shortcutSel, setShortcutSel] = useState<{ set: string; level: number; n: number } | null>(null);
-  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
-  /** Corre `fn` enseguida, o después de confirmar si hay un proyecto a medias. */
-  const guard = (fn: () => void) => {
-    if (projectBusy.current || interviewBusy.current) setPendingLeave(() => fn);
-    else fn();
+  const [libDest, setLibDest] = useState<{ id: string; clase?: boolean; seccion?: number } | null>(null);
+  const [manualTour, setManualTour] = useState<{ view: View; welcome: boolean } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; originIdx: number | null } | null>(null);
+  const [sessionReset, setSessionReset] = useState(0);
+  /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
+  const guard = (fn: () => void, originIdx: number | null = null) => {
+    if (projectBusy.current || interviewBusy.current || practiceBusy.current) {
+      setPendingLeave((prev) => ({ fn, originIdx: prev?.originIdx ?? originIdx }));
+    } else {
+      fn();
+    }
   };
+  useEffect(() => {
+    ensureHistoryIdx();
+  }, []);
   useMusicInit(state);
 
   const { theme } = state.settings;
@@ -101,7 +127,7 @@ export default function App() {
   }, [state, update]);
 
   const lang = state.lang;
-  const needsLang = !lang && view !== "settings" && view !== "achievements" && view !== "library" && view !== "interview";
+  const needsLang = !lang && view !== "today" && view !== "settings" && view !== "achievements" && view !== "library" && view !== "interview";
   const current: View = needsLang ? "languages" : view;
 
   const pickLang = (l: LangId) => {
@@ -110,44 +136,64 @@ export default function App() {
     setProjectId(null);
     setRecallSel(null);
     setShortcutSel(null);
+    setLibDest(null);
     setView("practice");
   };
 
-  const goto = (v: View) =>
+  const goto = (v: View, originIdx: number | null = null) => {
+    if (originIdx === null && v === current && !challenge && !projectId && !recallSel && !shortcutSel) return;
     guard(() => {
       setProjectId(null);
       setRecallSel(null);
       setShortcutSel(null);
-      if (v !== "practice") setChallenge(null);
+      setLibDest(null);
+      setChallenge(null);
       setView(v);
-    });
+    }, originIdx);
+  };
 
   // la pantalla queda en la URL (la Biblioteca le agrega su tema); Atrás o un hash nuevo vuelven a pasar por goto
   useEffect(() => {
     // si la pantalla pedida necesita un lenguaje y todavía no hay, la URL pasa a la que se ve
-    if (readHash().view !== current) writeHash(viewHash(current), view !== current);
+    if (readHash().view !== current) {
+      writeHash(viewHash(current), view !== current);
+    }
   }, [current, view]);
   useEffect(() => {
     const onHash = () => {
+      const { prevIdx, curIdx } = consumeHashNavDetail();
       const v = readHash().view;
-      if (v && v !== current) goto(v);
+      if (pendingLeave && pendingLeave.originIdx !== null && curIdx === pendingLeave.originIdx && v === current) {
+        setPendingLeave(null);
+      } else if (v && (v !== current || (pendingLeave && pendingLeave.originIdx !== null && curIdx !== pendingLeave.originIdx))) {
+        goto(v, prevIdx);
+      }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   });
 
-  const project = projectId ? PROJECTS.find((p) => p.id === projectId) ?? null : null;
-  const recallTopic = recallSel ? findRecall(recallSel.topic) : null;
-  const shortcutSet = shortcutSel ? findSet(shortcutSel.set) : null;
+  const activeChallenge = !needsLang && current === "practice" ? challenge : null;
+  const project = !needsLang && current === "challenges" && projectId ? PROJECTS.find((p) => p.id === projectId) ?? null : null;
+  const recallTopic = !needsLang && current === "challenges" && recallSel ? findRecall(recallSel.topic) : null;
+  const shortcutSet = !needsLang && current === "challenges" && shortcutSel ? findSet(shortcutSel.set) : null;
   const challengeLabel = project
     ? `Proyecto ${String(project.num).padStart(2, "0")}`
     : recallTopic
       ? `Memoria · ${recallTopic.name}`
       : shortcutSet
         ? `Atajos · ${shortcutSet.name}`
-    : challenge
-      ? challenge.kind === "sprint" ? `Sprint ${challenge.seconds}s` : "Precisión perfecta"
+    : activeChallenge
+      ? activeChallenge.kind === "sprint" ? `Sprint ${activeChallenge.seconds}s` : "Precisión perfecta"
       : null;
+
+  useEffect(() => {
+    setManualTour(null);
+  }, [current, challengeLabel, sessionBusy]);
+
+  const autoTour = current === "practice" && !!lang && !challenge && !state.settings.tutorialDone;
+  const showManualTour = !!manualTour && manualTour.view === current && !challengeLabel && !sessionBusy;
+  const manualSteps = showManualTour && current !== "practice" ? zoneTourSteps(current) : undefined;
 
   if (splash) {
     return (
@@ -185,8 +231,8 @@ export default function App() {
               setShortcutSel(null);
               return;
             }
-            if (challenge) {
-              setChallenge(null);
+            if (activeChallenge) {
+              guard(() => setChallenge(null));
               return;
             }
             guard(() => {
@@ -196,22 +242,62 @@ export default function App() {
           }}
           onPickLang={() => goto("languages")}
           onMenu={() => setAskMenu(true)}
+          onHelp={!challengeLabel && !sessionBusy ? () => setManualTour({ view: current, welcome: false }) : undefined}
         />
-        <MobileNav view={current} setView={goto} />
+        <MobileNav view={current} hasLang={!!lang} setView={goto} />
         <div className="body">
           <main className="main">
+            {!project && !recallTopic && !shortcutSet && !activeChallenge && <ZoneSubNav view={current} hasLang={!!lang} setView={goto} />}
+            {current === "today" && (
+              <TodayView
+                state={state}
+                update={update}
+                onStartStep={(paso) => {
+                  if (paso.recall) {
+                    const top = findRecall(paso.recall.topic);
+                    if (!lang || !top) {
+                      goto(lang ? "challenges" : "languages");
+                      return;
+                    }
+                    const lvl = Math.max(0, Math.min(top.levels.length - 1, paso.recall.level));
+                    setChallenge(null);
+                    setProjectId(null);
+                    setShortcutSel(null);
+                    setLibDest(null);
+                    setRecallSel({ topic: paso.recall.topic, level: lvl, n: 0 });
+                    setView("challenges");
+                  } else if (paso.view === "library" && paso.topicId) {
+                    setLibDest({ id: paso.topicId, clase: !!paso.openClase, seccion: paso.seccion });
+                    setView("library");
+                  } else if (paso.startReview && paso.view === "practice") {
+                    setPracticeReviewReq((n) => n + 1);
+                    goto("practice");
+                  } else if (paso.startReview && paso.view === "interview") {
+                    setInterviewReviewReq((n) => n + 1);
+                    goto("interview");
+                  } else {
+                    goto(paso.view);
+                  }
+                }}
+              />
+            )}
             {current === "languages" && <LanguagesView state={state} onPick={pickLang} />}
             {current === "practice" && lang && (
               <PracticeView
-                key={lang + (challenge ? JSON.stringify(challenge) : "")}
+                key={`${lang}-${sessionReset}-${challenge ? JSON.stringify(challenge) : ""}`}
                 state={state}
                 update={update}
                 lang={lang}
                 challenge={challenge}
-                onExitChallenge={() => {
-                  setChallenge(null);
-                  setView("challenges");
-                }}
+                onBusy={onPracticeBusy}
+                startReview={practiceReviewReq}
+                onConsumeStartReview={() => setPracticeReviewReq(0)}
+                onExitChallenge={() =>
+                  guard(() => {
+                    setChallenge(null);
+                    setView("challenges");
+                  })
+                }
               />
             )}
             {current === "routes" && lang && <RoutesView state={state} lang={lang} />}
@@ -271,8 +357,25 @@ export default function App() {
                 }}
               />
             )}
-            {current === "library" && <LibraryView lang={lang} state={state} update={update} />}
-            {current === "interview" && <InterviewView state={state} update={update} onBusy={onInterviewBusy} />}
+            {current === "library" && (
+              <LibraryView
+                lang={lang}
+                state={state}
+                update={update}
+                dest={libDest}
+                onConsumeDest={() => setLibDest(null)}
+              />
+            )}
+            {current === "interview" && (
+              <InterviewView
+                key={sessionReset}
+                state={state}
+                update={update}
+                onBusy={onInterviewBusy}
+                startReview={interviewReviewReq}
+                onConsumeStartReview={() => setInterviewReviewReq(0)}
+              />
+            )}
             {current === "achievements" && <AchievementsView state={state} />}
             {current === "settings" && (
               <SettingsView
@@ -292,13 +395,19 @@ export default function App() {
         </div>
         <Footer />
       </div>
-      {current === "practice" && lang && !challenge && !state.settings.tutorialDone && (
+      {(autoTour || showManualTour) && (
         <Tutorial
+          key={`${current}-${autoTour ? "auto" : manualTour?.welcome ? "w" : "z"}`}
           name={state.settings.userName.trim()}
           lang={lang}
           mode={state.mode}
           animations={animations}
-          onClose={() => update((s) => ({ ...s, settings: { ...s.settings, tutorialDone: true } }))}
+          stepsOverride={manualSteps}
+          startAt={autoTour || manualTour?.welcome ? -1 : 0}
+          onClose={() => {
+            if (autoTour) update((s) => ({ ...s, settings: { ...s.settings, tutorialDone: true } }));
+            setManualTour(null);
+          }}
         />
       )}
       {askMenu && (
@@ -318,6 +427,10 @@ export default function App() {
           cancelLabel="Seguir acá"
           onConfirm={() => {
             setAskMenu(false);
+            projectBusy.current = false;
+            interviewBusy.current = false;
+            practiceBusy.current = false;
+            setSessionBusy(false);
             setChallenge(null);
             setProjectId(null);
             setRecallSel(null);
@@ -330,24 +443,57 @@ export default function App() {
       )}
       {pendingLeave && (
         <ConfirmDialog
-          kicker={interviewBusy.current ? "Entrevista en curso" : "Proyecto en curso"}
-          title={interviewBusy.current ? "¿Salir de la entrevista?" : "¿Salir del proyecto?"}
-          message={interviewBusy.current ? "Vas a perder el avance y no se guarda el resultado." : "Vas a perder el avance de este intento. Tus récords anteriores quedan guardados."}
+          kicker={
+            interviewBusy.current
+              ? "Entrevista en curso"
+              : projectBusy.current
+                ? "Proyecto en curso"
+                : challenge
+                  ? "Desafío en curso"
+                  : "Lección en curso"
+          }
+          title={
+            interviewBusy.current
+              ? "¿Salir de la entrevista?"
+              : projectBusy.current
+                ? "¿Salir del proyecto?"
+                : challenge
+                  ? "¿Salir del desafío?"
+                  : "¿Salir de la lección?"
+          }
+          message={
+            interviewBusy.current
+              ? "Vas a perder el avance y no se guarda el resultado."
+              : projectBusy.current
+                ? "Vas a perder el avance de este intento. Tus récords anteriores quedan guardados."
+                : "Vas a perder las pulsaciones de este intento. El resto de tu progreso queda guardado."
+          }
           confirmLabel="Sí, salir"
-          cancelLabel={interviewBusy.current ? "Seguir con la entrevista" : "Seguir escribiendo"}
+          cancelLabel={
+            interviewBusy.current
+              ? "Seguir con la entrevista"
+              : projectBusy.current
+                ? "Seguir escribiendo"
+                : "Seguir practicando"
+          }
           onConfirm={() => {
-            const fn = pendingLeave;
+            const { fn } = pendingLeave;
             setPendingLeave(null);
             projectBusy.current = false;
             interviewBusy.current = false;
+            practiceBusy.current = false;
+            setSessionBusy(false);
+            setSessionReset((n) => n + 1);
             fn();
           }}
           onCancel={() => {
+            const { originIdx } = pendingLeave;
             setPendingLeave(null);
-            writeHash(viewHash(current), true); // si llegó por Atrás, la URL vuelve a la pantalla donde seguís
+            if (originIdx !== null) restoreHistoryTo(originIdx, viewHash(current));
           }}
         />
       )}
+      {import.meta.env.MODE === "web" && <AvisoVersion />}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => {
           const a = ACHIEVEMENTS.find((x) => x.id === t.id);

@@ -2,10 +2,14 @@ import { useRef, useState } from "react";
 import type { AppState, ErrorMode, LayoutId, Settings, ThemeId } from "../types";
 import { LANGS } from "../data/curriculum";
 import { LAYOUTS, comboText, layoutFor } from "../data/layouts";
-import { DEFAULT_SETTINGS, profileKey, today } from "../store";
+import { DEFAULT_SETTINGS, type ImportResult, parseBackup, profileKey, today } from "../store";
+import { PORTFOLIO_URL, REPO_URL } from "../engine/resumen";
 import { AvatarPicker } from "./Avatar";
 import { KeyCalibration } from "./KeyCalibration";
 import { MAX_IMPORT_BYTES } from "../sanitize";
+import { guardarBibliotecaOffline } from "../web";
+
+const BACKUP_KEY = "neontype:v1:pre-import";
 
 type Update = (fn: (s: AppState) => AppState) => void;
 
@@ -22,7 +26,7 @@ interface SettingsProps {
   state: AppState;
   update: Update;
   exportJson: () => string;
-  importJson: (json: string) => void;
+  importJson: (json: string) => ImportResult;
   onTutorial: () => void;
 }
 
@@ -31,38 +35,97 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) =>
     update((st) => ({ ...st, settings: { ...st.settings, [k]: v } }));
   const fileRef = useRef<HTMLInputElement>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
+  const [offlineMsg, setOfflineMsg] = useState("");
+  const [hasLocalBackup, setHasLocalBackup] = useState(() => {
+    try { return !!localStorage.getItem(BACKUP_KEY); } catch { return false; }
+  });
   const [calibrating, setCalibrating] = useState(false);
   const layout = layoutFor(s);
   const learned = Object.keys(s.keymap[s.layout] ?? {});
 
-  const download = () => {
+  /** Baja el progreso actual como archivo. Devuelve false si no se pudo. */
+  const download = (nombre = `neo-type-progreso-${today()}.json`) => {
     let json: string;
     try {
       json = exportJson();
     } catch (e) {
-      setMsg("No se pudo exportar: " + (e as Error).message);
-      return;
+      setMsg({ text: "No se pudo exportar: " + (e as Error).message, err: true });
+      return false;
     }
     const blob = new Blob([json], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `neo-type-progreso-${today()}.json`;
+    a.download = nombre;
     a.click();
     URL.revokeObjectURL(a.href);
+    return true;
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > MAX_IMPORT_BYTES) {
-      setMsg("No se pudo importar: el archivo es demasiado grande.");
-      return;
-    }
-    if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. ¿Continuar?")) return;
     try {
-      importJson(await f.text());
-      setMsg("Progreso importado.");
+      if (f.size > MAX_IMPORT_BYTES) {
+        setMsg({ text: "No se pudo importar: el archivo es demasiado grande.", err: true });
+        return;
+      }
+      let json: string;
+      try {
+        json = await f.text();
+        parseBackup(json); // se revisa antes de tocar nada
+      } catch (e) {
+        setMsg({ text: "No se pudo importar: " + (e as Error).message, err: true });
+        return;
+      }
+      if (!confirm("Importar reemplaza todo tu progreso actual por el del archivo. Se guarda una copia local de respaldo y se pide la descarga del archivo anterior. ¿Continuar?")) return;
+      // respaldo local verificable + decisión explícita si falla antes de pisar el estado actual
+      let prevJson = "";
+      let localSaved = false;
+      try {
+        prevJson = exportJson();
+        localStorage.setItem(BACKUP_KEY, prevJson);
+        localSaved = localStorage.getItem(BACKUP_KEY) === prevJson;
+        if (localSaved) setHasLocalBackup(true);
+      } catch {
+        localSaved = false;
+      }
+      if (!localSaved) {
+        if (!confirm("No se pudo guardar una copia de respaldo en este navegador y la descarga del archivo podría ser bloqueada. ¿Querés reemplazar tu progreso actual igual?")) {
+          setMsg({ text: "Importación cancelada: no se pudo guardar el respaldo local y tu progreso quedó intacto.", err: true });
+          return;
+        }
+      }
+      const copia = `neo-type-progreso-antes-de-importar-${today()}.json`;
+      if (!download(copia)) return;
+      const res = importJson(json);
+      if (!res.ok) {
+        setMsg({ text: "No se pudo importar: " + res.message, err: true });
+        return;
+      }
+      setMsg({
+        text: localSaved
+          ? `Progreso importado. Quedó guardado en este navegador junto con tu copia anterior y pedimos descargar ${copia}.`
+          : `Progreso importado. Quedó guardado en este navegador y pedimos descargar ${copia} (sin copia extra local).`,
+      });
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+  const restoreBackup = () => {
+    try {
+      const saved = localStorage.getItem(BACKUP_KEY);
+      if (!saved) {
+        setHasLocalBackup(false);
+        setMsg({ text: "No hay copia anterior guardada en este navegador.", err: true });
+        return;
+      }
+      const res = importJson(saved);
+      if (!res.ok) {
+        setMsg({ text: "No se pudo restaurar la copia: " + res.message, err: true });
+        return;
+      }
+      setMsg({ text: "Restauramos y guardamos el progreso anterior guardado antes de importar." });
     } catch (e) {
-      setMsg("No se pudo importar: " + (e as Error).message);
+      setMsg({ text: "No se pudo restaurar la copia: " + (e as Error).message, err: true });
     }
   };
   const resetLang = () => {
@@ -74,7 +137,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
       delete profiles[key];
       return { ...st, profiles };
     });
-    setMsg("Progreso del lenguaje borrado.");
+    setMsg({ text: "Progreso del lenguaje borrado." });
   };
 
   const errorModes: { id: ErrorMode; label: string }[] = [
@@ -87,7 +150,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
     <div className="frame view">
       <h2>Ajustes</h2>
       <div className="sub">Todo se guarda en este navegador. El progreso es independiente para cada lenguaje y cada teclado.</div>
-      <div className="settings">
+      <div className="settings" data-tour="settings-body">
         <div className="setting">
           <label>Tema</label>
           <div className="themes">
@@ -207,16 +270,47 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
             (SIL Open Font License 1.1). Los nombres de los lenguajes son marcas de sus respectivos dueños y se usan solo
             para identificarlos; los emblemas son diseños propios. El detalle está en THIRD_PARTY_NOTICES.md.
           </div>
+          <div className="help about-links">
+            Proyecto de{" "}
+            <a href={PORTFOLIO_URL} target="_blank" rel="noopener noreferrer">Juan Cruz Gentile</a>
+            {" · "}
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Código en GitHub</a>
+          </div>
         </div>
 
         <div className="setting">
           <label>Copia de seguridad</label>
           <div className="seg">
-            <button onClick={download}>Exportar progreso</button>
+            <button onClick={() => download()}>Exportar progreso</button>
             <button onClick={() => fileRef.current?.click()}>Importar progreso</button>
+            {hasLocalBackup && <button onClick={restoreBackup}>Restaurar copia anterior</button>}
             <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           </div>
           <div className="help">Útil para pasar tu progreso entre computadoras o navegadores.</div>
+          {import.meta.env.MODE === "web" && (
+            <>
+              <div className="seg" style={{ marginTop: 10 }}>
+                <button
+                  onClick={async () => {
+                    setOfflineMsg("Guardando todos los temas…");
+                    const ok = await guardarBibliotecaOffline();
+                    setOfflineMsg(ok ? "Toda la Biblioteca quedó guardada para usar sin internet." : "Activá o recargá la web con Service Worker para cachear todos los temas.");
+                  }}
+                >
+                  Guardar toda la Biblioteca sin internet
+                </button>
+              </div>
+              {offlineMsg && <div className="help">{offlineMsg}</div>}
+              <div className="help pasar-progreso">
+                <b>¿Venís de NeonType.html?</b> Tu progreso quedó guardado en ese archivo, no acá. Para traerlo:
+                <ol>
+                  <li>Abrí NeonType.html, entrá a Ajustes y tocá <b>Exportar progreso</b>.</li>
+                  <li>Volvé acá, tocá <b>Importar progreso</b> y elegí ese archivo.</li>
+                </ol>
+                Antes de importar se guarda un respaldo en este navegador y se pide la descarga de una copia.
+              </div>
+            </>
+          )}
         </div>
 
         <div className="setting">
@@ -225,7 +319,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
             <button className="btn danger" onClick={resetLang} disabled={!state.lang}>Borrar progreso del lenguaje actual</button>
             <button className="btn" onClick={() => update((st) => ({ ...st, settings: { ...DEFAULT_SETTINGS, userName: st.settings.userName } }))}>Ajustes por defecto</button>
           </div>
-          {msg && <div className="help" style={{ color: "var(--green)" }}>{msg}</div>}
+          {msg && <div className="help" role="status" aria-live="polite" style={{ color: msg.err ? "var(--red)" : "var(--green)" }}>{msg.text}</div>}
         </div>
       </div>
     </div>

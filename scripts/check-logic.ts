@@ -6,7 +6,7 @@ import {
 } from "../src/engine/stats";
 import { ACHIEVEMENTS, newAchievements } from "../src/engine/achievements";
 import { highlight } from "../src/highlight";
-import { initialState, mergeStates, streakDays, today } from "../src/store";
+import { initialState, mergeStates, streakDays, today, trimHoy } from "../src/store";
 import { addTotals, totalsOf } from "../src/engine/totals";
 import { check } from "../src/recall/check";
 import { RECALL, allExercises, levelOpen } from "../src/recall/exercises";
@@ -20,9 +20,19 @@ import { KeyLearner, LAYOUTS, comboMap, comboText, isTypeable, layoutFor, readKe
 import type { AppState, KeyStat, LessonResult, Profile } from "../src/types";
 import { TypingSession } from "../src/engine/session";
 import { SOON, TOPICS } from "../src/library/index";
-import { ALL_TOPICS, frameworkUnlocked, frameworksToGrant, routeDone, visibleTopics } from "../src/library/unlock";
+import { CATALOGO } from "../src/library/catalogo.gen";
+import { MAPA_CONEXIONES, MAPA_TRAMOS, relacionadosDe } from "../src/library/mapa";
+import { frameworkUnlocked, frameworksToGrant, routeDone } from "../src/library/unlock";
+import { ALL_TOPICS } from "../src/library/contenido";
+import { temasVisibles } from "../src/library/unlock";
+import { cargarTema } from "../src/library/carga";
 import { FRAMEWORKS } from "../src/library/frameworks";
 import { entryId, normalize, search } from "../src/library/search";
+import { planDeHoy } from "../src/engine/hoy";
+import { seccionDeRetoma, seccionValida } from "../src/library/lectura";
+import { consumeHashNav, consumeHashNavDetail, ensureHistoryIdx, restoreHistoryTo, writeHash } from "../src/route";
+import { tutorialSteps, zoneTourSteps } from "../src/components/Tutorial";
+import { PORTFOLIO_URL, REPO_URL, resumenHoy, resumenPractica } from "../src/engine/resumen";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -31,6 +41,9 @@ import { AREAS, PREGUNTAS_POR_DURACION, PUESTOS } from "../src/interview/catalog
 import { anotarRepaso, armarEntrevista, corregirCodigo, opcionesMezcladas, repasoPendiente, resultadoDe } from "../src/interview/engine";
 import { makeRng } from "../src/gen/base";
 import { sanitizeState } from "../src/sanitize";
+
+// el repaso solo ve los temas cargados: acá se cargan todos de entrada
+await Promise.all(ALL_TOPICS.map((t) => cargarTema(t.id)));
 
 let failed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -606,6 +619,7 @@ for (const [lang, code] of [
   ok(frameworkUnlocked({ ...route, projects: { p19: rec } }, fw("django")) && !frameworkUnlocked({ ...route, projects: { p19: rec } }, fw("fastapi")), "la ruta de Python + el blog abren Django, pero no FastAPI");
   ok(!frameworkUnlocked({ ...route, projects: { p01: rec, p02: rec } }, fw("django")), "un proyecto cualquiera en Python ya no alcanza");
   ok(!frameworkUnlocked(both, fw("react")) && !frameworkUnlocked(both, fw("spring")), "los frameworks de otros lenguajes siguen ocultos");
+  const visibleTopics = (s: AppState) => ALL_TOPICS.filter((t) => temasVisibles(s).some((v) => v.id === t.id));
   ok(!visibleTopics(base).some((t) => t.group === "Frameworks"), "al principio la Biblioteca no muestra ningún framework");
   ok(!search(visibleTopics(base), "fastapi").some((h) => h.topic.group === "Frameworks"), "la búsqueda tampoco encuentra frameworks ocultos");
   ok(visibleTopics(both).filter((t) => t.group === "Frameworks").map((t) => t.id).join() === "fastapi", "una vez ganados, aparecen en la Biblioteca");
@@ -747,6 +761,311 @@ for (const [lang, code] of [
   const otros = { ...base, interviews: { i1762300000999: { ...rec, ts: 1762300000999 } } };
   const unidos = mergeStates(base, unos, otros);
   ok(Object.keys(unidos.interviews).length === 2, "dos ventanas que terminan una entrevista cada una no se pisan");
+}
+
+// ── mapa de temas y sesión Hoy ──
+{
+  const idsCatalogo = new Set(CATALOGO.map((t) => t.id));
+  const pares = MAPA_CONEXIONES.map((c) => `${c.de}->${c.a}`);
+  ok(
+    MAPA_CONEXIONES.every((c) => idsCatalogo.has(c.de) && idsCatalogo.has(c.a) && c.de !== c.a) && new Set(pares).size === pares.length,
+    "mapa de temas: todas las conexiones apuntan a temas del catálogo sin lazos ni duplicados",
+  );
+  ok(
+    MAPA_TRAMOS.every((tr) => tr.ids.every((id) => idsCatalogo.has(id))),
+    "mapa de temas: cada tramo referencia temas existentes en el catálogo",
+  );
+  const visSinFw = temasVisibles(initialState());
+  const relApisSinFw = relacionadosDe("apis", visSinFw);
+  ok(
+    relApisSinFw.antes.some((x) => x.tema.id === "web-http") && relApisSinFw.despues.length === 0,
+    "relacionados: antes incluye requisitos visibles y oculta frameworks bloqueados",
+  );
+  const visConFast = temasVisibles({ ...initialState(), frameworks: { fastapi: 1 }, frameworksChecked: true });
+  ok(
+    relacionadosDe("python", visConFast).despues.some((x) => x.tema.id === "fastapi"),
+    "relacionados: cuando se desbloquea un framework, aparece como siguiente paso del lenguaje",
+  );
+  ok(
+    !relacionadosDe("claude", visSinFw).antes.some((x) => x.tema.id === "vectoriales") &&
+      relacionadosDe("claude", visSinFw).opcionales.some((x) => x.tema.id === "vectoriales"),
+    "L3: vectoriales figura como relación opcional en agentes IA, no como requisito previo",
+  );
+
+  const dia = "2026-11-28";
+  const sinLang = planDeHoy(initialState(), dia);
+  ok(
+    sinLang.minutos === 20 && sinLang.pasos.length === 4 && sinLang.pasos[0].view === "languages" && sinLang.pasos[3].view === "interview" && !sinLang.pasos[3].recall,
+    "H1/M1: sin lenguaje elegido, el paso 1 sugiere elegir lenguaje y el paso 4 apunta a Entrevistas",
+  );
+  const conLang = planDeHoy({ ...initialState(), lang: "python" }, dia, 10);
+  ok(
+    conLang.minutos === 10 && conLang.pasos[0].view === "practice" && conLang.pasos[2].topicId === "python" && conLang.pasos[3].recall?.level === 0,
+    "H1: con lenguaje elegido, apunta a Práctica, sugiere su clase y abre Recall en índice 0",
+  );
+  const todosRecall = Object.fromEntries(RECALL.flatMap((t) => t.levels.flatMap((l) => l.exercises.map((e) => [e.id, 1]))));
+  const finRecall = planDeHoy({ ...initialState(), lang: "python", recall: todosRecall }, dia);
+  ok(
+    finRecall.pasos[3].recall?.level === 0,
+    "H1: con los 60 ejercicios Recall resueltos, el nivel devuelto sigue dentro de rango (0)",
+  );
+
+  // M4: ignora IDs obsoletos y dispara startReview para pendientes reales
+  const validPythonEntry = `lib-python-${CATALOGO.find((t) => t.id === "python")!.ids[0]}`;
+  const conFantasma = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    review: { "lib-inexistente-xyz": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+    interviewReview: { "inexistente-99": { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+  }, dia);
+  ok(
+    !conFantasma.pasos[1].startReview && /Explorá un ejemplo/.test(conFantasma.pasos[1].titulo),
+    "M4: Hoy ignora entradas obsoletas de Biblioteca/Entrevistas que ya no existen",
+  );
+  const conRepaso = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    review: { [validPythonEntry]: { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+    hoy: { [dia]: { minutos: 30, hechos: ["calentamiento", "nuevo"] } },
+  }, dia);
+  ok(
+    conRepaso.minutos === 30 && conRepaso.hechos === 2 && conRepaso.pasos[0].hecho && !conRepaso.pasos[1].hecho &&
+      /Repaso espaciado/.test(conRepaso.pasos[1].titulo) && conRepaso.pasos[1].startReview === true,
+    "M4: conserva duración/marcados del día, prioriza repaso real y pide arranque directo",
+  );
+  const sinLangConRepaso = planDeHoy({
+    ...initialState(),
+    review: { [validPythonEntry]: { box: 0, due: dia, n: 1, lapses: 0, ts: 1 } },
+  }, dia);
+  ok(
+    sinLangConRepaso.pasos[1].view === "library" && sinLangConRepaso.pasos[1].topicId === "python" && sinLangConRepaso.pasos[1].openClase === false,
+    "M4: sin lenguaje pero con repaso pendiente, abre la referencia del tema adeudado",
+  );
+
+  // M5: excluye clases completadas y acota ultima fuera de rango con una sola regla
+  const gitCat = CATALOGO.find((t) => t.id === "git")!;
+  const pyCat = CATALOGO.find((t) => t.id === "python")!;
+  const pyTotal = pyCat.secciones ?? 11;
+  const todasGit = Array.from({ length: gitCat.secciones ?? 10 }, (_, i) => i + 1);
+  const planLectura = planDeHoy({
+    ...initialState(),
+    lang: "python",
+    lectura: {
+      git: { leidas: todasGit, ultima: 5 },
+      python: { leidas: [1], ultima: 200 },
+    },
+  }, dia);
+  ok(
+    planLectura.pasos[2].topicId === "python" &&
+      planLectura.pasos[2].seccion === 2 &&
+      /sección 2\)/.test(planLectura.pasos[2].detalle) &&
+      seccionDeRetoma({ leidas: [1], ultima: 200 }, pyTotal) === 2 &&
+      seccionValida(200, pyTotal) === undefined,
+    "M5: Hoy, seccionDeRetoma y seccionValida comparten la misma regla cuando ultima excede el rango",
+  );
+
+  // M4: pickDue y dueCount filtran temas bloqueados con la misma regla de visibilidad que Hoy
+  const reactTopic = ALL_TOPICS.find((t) => t.id === "react")!;
+  const gitTopic = ALL_TOPICS.find((t) => t.id === "git")!;
+  const reactId = entryId(reactTopic, reactTopic.entries[0]);
+  const gitId = entryId(gitTopic, gitTopic.entries[0]);
+  const visSinFwSet = new Set(visSinFw.map((t) => t.id));
+  const mixedRev = {
+    [reactId]: { box: 0, due: "2020-01-01", n: 1, lapses: 0, ts: 1 },
+    [gitId]: { box: 0, due: "2026-11-01", n: 1, lapses: 0, ts: 2 },
+  };
+  ok(
+    dueCount(mixedRev, dia, visSinFwSet) === 1 && pickDue(mixedRev, "python", dia, [], visSinFwSet) === gitId,
+    "M4: pickDue y dueCount ignoran temas ocultos más atrasados y eligen el visible",
+  );
+
+  // M6: consumeHashNav y writeHash distinguen Atrás, Adelante y edición manual sin índice
+  {
+    const prevHist = globalThis.history;
+    const prevLoc = globalThis.location;
+    const entries: { state: unknown; hash: string }[] = [{ state: null, hash: "#/ajustes" }];
+    let ptr = 0;
+    (globalThis as Record<string, unknown>).location = {
+      get hash() { return entries[ptr].hash; },
+      set hash(h: string) { entries[ptr].hash = h; },
+    };
+    (globalThis as Record<string, unknown>).history = {
+      get state() { return entries[ptr].state; },
+      replaceState(st: unknown, _t: string, url?: string) {
+        entries[ptr] = { state: st, hash: url ?? entries[ptr].hash };
+      },
+      pushState(st: unknown, _t: string, url?: string) {
+        entries.splice(ptr + 1);
+        entries.push({ state: st, hash: url ?? entries[ptr].hash });
+        ptr = entries.length - 1;
+      },
+      go(delta: number) {
+        ptr = Math.max(0, Math.min(entries.length - 1, ptr + delta));
+      },
+    };
+    try {
+      ensureHistoryIdx();
+      writeHash("#/biblioteca");
+      writeHash("#/biblioteca/git", true);
+      writeHash("#/practica");
+      ptr--; // Atrás desde práctica hacia biblioteca/git
+      const d1 = consumeHashNavDetail();
+      ptr--; // Segundo Atrás antes de responder al diálogo
+      const d2 = consumeHashNavDetail();
+      restoreHistoryTo(d1.prevIdx, "#/practica");
+      const restoredPtr = ptr;
+      const dBackRestored = consumeHashNavDetail();
+      ptr--; // Atrás normal
+      const dirBack = consumeHashNav();
+      ptr++; // Adelante
+      const dirFwd = consumeHashNav();
+      entries.push({ state: null, hash: "#/logros" });
+      ptr = entries.length - 1;
+      const dirManual = consumeHashNav();
+      const stamped = (entries[ptr].state as { neoIdx?: unknown } | null)?.neoIdx;
+      ok(
+        d1.dir === "back" &&
+          d2.dir === "back" &&
+          restoredPtr === 2 &&
+          dBackRestored.curIdx === 2 &&
+          dirBack === "back" &&
+          dirFwd === "forward" &&
+          dirManual === "manual" &&
+          typeof stamped === "number",
+        "M6: consumeHashNavDetail y restoreHistoryTo restauran la entrada exacta tras múltiples Atrás y edición manual",
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).history = prevHist;
+      (globalThis as Record<string, unknown>).location = prevLoc;
+    }
+  }
+  {
+    const prevHist = globalThis.history;
+    const prevLoc = globalThis.location;
+    const entries: { state: unknown; hash: string }[] = [{ state: null, hash: "#/practica" }];
+    let ptr = 0;
+    (globalThis as Record<string, unknown>).location = {
+      get hash() { return entries[ptr].hash; },
+      set hash(h: string) { entries[ptr].hash = h; },
+    };
+    (globalThis as Record<string, unknown>).history = {
+      get state() { return entries[ptr].state; },
+      replaceState(st: unknown, _t: string, url?: string) {
+        entries[ptr] = { state: st, hash: url ?? entries[ptr].hash };
+      },
+      pushState(st: unknown, _t: string, url?: string) {
+        entries.splice(ptr + 1);
+        entries.push({ state: st, hash: url ?? entries[ptr].hash });
+        ptr = entries.length - 1;
+      },
+      go(delta: number) {
+        ptr = Math.max(0, Math.min(entries.length - 1, ptr + delta));
+      },
+    };
+    try {
+      const baseIdx = ensureHistoryIdx();
+      writeHash("#/desafios");
+      writeHash("#/practica");
+      ptr--; // baseIdx+2 -> baseIdx+1
+      const d1 = consumeHashNavDetail();
+      ptr--; // baseIdx+1 -> baseIdx (#/practica igual al origen)
+      const d2 = consumeHashNavDetail();
+      restoreHistoryTo(d1.prevIdx, "#/practica"); // regresa a baseIdx+2 sin disparar hashchange
+      ptr--; // segundo ciclo Atrás: baseIdx+2 -> baseIdx+1
+      const dSecond = consumeHashNavDetail();
+      ok(
+        d2.curIdx === baseIdx && dSecond.prevIdx === baseIdx + 2 && dSecond.curIdx === baseIdx + 1 && dSecond.dir === "back",
+        "M6: restoreHistoryTo sincroniza lastKnownIdx cuando restaura al mismo hash",
+      );
+    } finally {
+      (globalThis as Record<string, unknown>).history = prevHist;
+      (globalThis as Record<string, unknown>).location = prevLoc;
+    }
+  }
+
+  // M2 & M3: mergeStates granular para hoy y lectura, y trimHoy de 400 más recientes
+  const baseHoy = { ...initialState(), lang: "python" as const };
+  const tabA = { ...baseHoy, hoy: { [dia]: { minutos: 20 as const, hechos: ["calentamiento"] } }, lectura: { python: { leidas: [1, 2], ultima: 2 } } };
+  const tabB = { ...baseHoy, hoy: { [dia]: { minutos: 30 as const, hechos: ["repaso"] } }, lectura: { python: { leidas: [1, 3], ultima: 3 } } };
+  const mergedHoy = mergeStates(baseHoy, tabA, tabB);
+  ok(
+    mergedHoy.hoy[dia]?.minutos === 30 && mergedHoy.hoy[dia]?.hechos.includes("calentamiento") && mergedHoy.hoy[dia]?.hechos.includes("repaso"),
+    "M2: mergeStates fusiona cambios concurrentes de Hoy del mismo día (hechos y minutos)",
+  );
+  ok(
+    JSON.stringify(mergedHoy.lectura.python?.leidas) === "[1,2,3]",
+    "M2: mergeStates une las secciones leídas de la misma clase sin perder avances",
+  );
+
+  const muchosHoy: AppState["hoy"] = {};
+  for (let i = 0; i < 405; i++) {
+    const dt = new Date(Date.UTC(2025, 0, 1 + i));
+    const k = dt.toISOString().slice(0, 10);
+    muchosHoy[k] = { minutos: 20, hechos: ["calentamiento"] };
+  }
+  const recortado = trimHoy({ ...muchosHoy, "2026-02-31": { minutos: 20, hechos: [] } });
+  ok(
+    Object.keys(recortado).length === 400 && !("2025-01-01" in recortado) && "2026-02-09" in recortado && !("2026-02-31" in recortado),
+    "M3: trimHoy conserva los 400 días calendario reales más recientes",
+  );
+
+  // Etapa 3: tutorial ampliado a las 5 zonas y guías contextuales por pantalla
+  const pracTour = tutorialSteps("python", "guided");
+  const pracText = pracTour.map((s) => `${s.kicker} ${s.text}`).join(" ");
+  ok(
+    pracTour.length === 6 &&
+      ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso", "Ajustes"].every((z) => pracText.includes(z)),
+    "Etapa 3: tutorial de Práctica tiene 6 pasos y cubre las 5 zonas + subsecciones",
+  );
+  const nonPracticeViews = ["today", "library", "challenges", "interview", "routes", "languages", "stats", "achievements", "settings"] as const;
+  ok(
+    nonPracticeViews.every((v) => zoneTourSteps(v).length >= 1),
+    "Etapa 3: todas las vistas fuera de Práctica tienen pasos de guía contextual",
+  );
+
+  // Etapa 4: resúmenes offline de práctica/Hoy y URLs del puente al portfolio
+  const rp = resumenPractica({ langName: "Python", layoutShort: "IT", wpm: 62.4, acc: 0.975, score: 180, streak: 3 });
+  const rc = resumenPractica({ langName: "Python", layoutShort: "IT", wpm: 74, acc: 1, challengeTitle: "Precisión perfecta", record: true });
+  const rh = resumenHoy({ dia: "2026-11-29", hechos: 2, total: 4, minsHoy: 12, dailyGoalMin: 20, racha: 5, langName: "Python" });
+  ok(
+    rp.includes("62 WPM") && rp.includes("97.5%") && rp.includes("racha 3 días") && rp.includes(PORTFOLIO_URL) &&
+      rc.includes("Precisión perfecta") && rc.includes("¡Nuevo récord!") &&
+      rh.includes("Bloques listos: 2/4") && rh.includes("12/20 min") && rh.includes(PORTFOLIO_URL) &&
+      REPO_URL.startsWith("https://github.com/"),
+    "Etapa 4: resumenPractica y resumenHoy formatean métricas offline con enlace al portfolio sin PII",
+  );
+
+  // Salteo de comentarios al practicar ejemplos de Biblioteca (solo lectura)
+  {
+    const sInline = new TypingSession("codex resume # elegis la conversacion\n/fork # bifurca", { skipComments: "linux" });
+    ok(
+      sInline.skippedComments && sInline.typeableText === "codex resume\n/fork",
+      "comentarios al lado del comando quedan fuera de typeableText",
+    );
+    let lastRes = "ok";
+    for (const ch of sInline.typeableText) lastRes = sInline.input(ch, 100, "block");
+    ok(sInline.done && lastRes === "done" && sInline.errors.size === 0, "ejemplo con comentarios se completa escribiendo solo los comandos");
+
+    const sBs = new TypingSession("codex resume # comentario\n/fork", { skipComments: "linux" });
+    for (const ch of "codex resume") sBs.input(ch, 100, "advance");
+    const jumpedToNl = sBs.text[sBs.pos] === "\n";
+    sBs.backspace("advance");
+    ok(jumpedToNl && sBs.text[sBs.pos] === "e", "backspace retrocede directo al final del comando y no entra al comentario");
+
+    const sLines = new TypingSession("# inicio\ngit add .\n# medio\ngit status\n# final", { skipComments: "linux" });
+    ok(sLines.typeableText === "git add .\ngit status", "líneas solo-comentario al inicio, medio y final se saltean con sus saltos");
+    for (const ch of sLines.typeableText) sLines.input(ch, 100, "block");
+    ok(sLines.done, "sesión con bloque comentado al final termina en el último carácter de código");
+
+    const sOnlyCom = new TypingSession("# nota 1\n# nota 2", { skipComments: "linux" });
+    ok(!sOnlyCom.skippedComments && sOnlyCom.typeable > 0, "entrada 100 % comentario conserva texto escribible sin vaciarse");
+
+    const tokHash = highlight("@src/auth.ts#20-45\nopenai/gpt-6.1-sol#high", "linux");
+    ok(!tokHash.includes("com"), "# pegado a identificador o URL no se trata como comentario");
+
+    const pCommentSym = practiceFor("echo ok # usa ~", LAYOUTS.it, "linux");
+    ok(pCommentSym.dropped === 0 && pCommentSym.text.includes("# usa ~"), "practiceFor no descarta comandos válidos por un símbolo sin tecla dentro del comentario");
+  }
 }
 
 console.log(failed ? `\n${failed} test(s) fallaron` : "\nTodos los tests de lógica pasaron");

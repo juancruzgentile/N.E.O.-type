@@ -3,7 +3,8 @@
 // tarda más en volver; si se hace mal vuelve a la primera y reaparece mañana.
 import type { LangId, Lesson, ReviewItem } from "../types";
 import { type LayoutDef, isTypeable } from "../data/layouts";
-import { ALL_TOPICS } from "../library/unlock";
+import { commentSkipMask } from "../engine/session";
+import { cargarTema, temaCargado, temaDeEntrada } from "../library/carga";
 import { entryId } from "../library/search";
 import type { Entry, Topic } from "../library/types";
 
@@ -63,15 +64,33 @@ export function whenText(item: ReviewItem, day: string): string {
 
 // ── entradas ────────────────────────────────────────────────────────────────
 
-let byId: Map<string, { topic: Topic; entry: Entry }> | null = null;
-/** Busca una entrada por su id (null si ya no existe en la Biblioteca). */
-export function findEntry(id: string) {
-  if (!byId) {
-    byId = new Map();
-    for (const topic of ALL_TOPICS) for (const entry of topic.entries) byId.set(entryId(topic, entry), { topic, entry });
-  }
-  return byId.get(id) ?? null;
+/** Busca una entrada por su id entre los temas ya cargados (null si no existe o su tema todavía no se cargó). */
+export function findEntry(id: string): { topic: Topic; entry: Entry } | null {
+  const t = temaDeEntrada(id);
+  const topic = t ? temaCargado(t) : undefined;
+  const entry = topic?.entries.find((e) => entryId(topic, e) === id);
+  return topic && entry ? { topic, entry } : null;
 }
+
+/** Entradas de repaso cuyo próximo turno ya llegó y pertenecen a temas existentes (y visibles, si se pasa el filtro). */
+export function entradasVencidas(
+  review: Record<string, ReviewItem>,
+  day: string,
+  visibleTopics?: ReadonlySet<string>,
+): { id: string; topic: string; item: ReviewItem }[] {
+  const out: { id: string; topic: string; item: ReviewItem }[] = [];
+  for (const [id, item] of Object.entries(review)) {
+    if (!isDue(item, day)) continue;
+    const topic = temaDeEntrada(id);
+    if (!topic || (visibleTopics && !visibleTopics.has(topic))) continue;
+    out.push({ id, topic, item });
+  }
+  return out;
+}
+
+/** Carga los temas de lo que toca repasar hoy, para que el repaso intercalado los tenga a mano. Si alguno falla, esa entrada se saltea. */
+export const cargarRepaso = (review: Record<string, ReviewItem>, day: string, visibleTopics?: ReadonlySet<string>) =>
+  Promise.allSettled([...new Set(entradasVencidas(review, day, visibleTopics).map((e) => e.topic))].map((t) => cargarTema(t)));
 
 const FOLD: Record<string, string> = {
   "…": "...", "—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'", "«": '"', "»": '"', "★": "*", "→": "->", "·": ".",
@@ -107,13 +126,21 @@ export interface Practice {
  * símbolos sin tecla» activada) se saltan las líneas que usan un símbolo que
  * ese teclado no tiene; sin `layout` queda todo para escribirlo como se pueda.
  */
-export function practiceFor(code: string, layout: LayoutDef | null): Practice {
+export function practiceFor(code: string, layout: LayoutDef | null, hl: LangId | null = null): Practice {
   const text = practiceText(code);
   if (!layout) return { text, missing: [], dropped: 0 };
+  const skip = hl ? commentSkipMask(text, hl) : null;
   const missing = new Set<string>();
   let dropped = 0;
+  let offset = 0;
   const kept = text.split("\n").filter((line) => {
-    const bad = [...line].filter((c) => !isTypeable(layout, c));
+    const start = offset;
+    offset += line.length + 1;
+    const bad: string[] = [];
+    for (let i = 0; i < line.length; i++) {
+      if (skip?.[start + i]) continue;
+      if (!isTypeable(layout, line[i])) bad.push(line[i]);
+    }
     bad.forEach((c) => missing.add(c));
     if (bad.length) dropped++;
     return !bad.length;
@@ -127,7 +154,7 @@ export function reviewLesson(id: string, layout: LayoutDef | null = null): Lesso
   const found = findEntry(id);
   if (!found) return null;
   const { topic, entry } = found;
-  const { text } = practiceFor(entry.code, layout);
+  const { text } = practiceFor(entry.code, layout, topic.hl);
   if (!text) return null;
   return {
     kind: "code",
@@ -142,16 +169,20 @@ export function reviewLesson(id: string, layout: LayoutDef | null = null): Lesso
 }
 
 /**
- * Elige qué repasar: entre las que tocan hoy, primero las del tema que se está
- * practicando y después las más atrasadas. Si ninguna toca, null.
+ * Elige qué repasar: entre las que tocan hoy (y pertenecen a temas visibles si se indica),
+ * primero las del tema que se está practicando y después las más atrasadas. Si ninguna toca, null.
  */
-export function pickDue(review: Record<string, ReviewItem>, lang: LangId | null, day: string, skip: string[] = []): string | null {
+export function pickDue(
+  review: Record<string, ReviewItem>,
+  lang: LangId | null,
+  day: string,
+  skip: string[] = [],
+  visibleTopics?: ReadonlySet<string>,
+): string | null {
   let best: { id: string; key: [number, string, number] } | null = null;
-  for (const [id, item] of Object.entries(review)) {
-    if (!isDue(item, day) || skip.includes(id)) continue;
-    const found = findEntry(id);
-    if (!found) continue;
-    const key: [number, string, number] = [found.topic.id === lang ? 0 : 1, item.due, item.box];
+  for (const { id, topic, item } of entradasVencidas(review, day, visibleTopics)) {
+    if (skip.includes(id)) continue;
+    const key: [number, string, number] = [topic === lang ? 0 : 1, item.due, item.box];
     if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) {
       best = { id, key };
     }
@@ -159,5 +190,5 @@ export function pickDue(review: Record<string, ReviewItem>, lang: LangId | null,
   return best?.id ?? null;
 }
 
-export const dueCount = (review: Record<string, ReviewItem>, day: string) =>
-  Object.entries(review).filter(([id, it]) => isDue(it, day) && findEntry(id)).length;
+export const dueCount = (review: Record<string, ReviewItem>, day: string, visibleTopics?: ReadonlySet<string>) =>
+  entradasVencidas(review, day, visibleTopics).length;

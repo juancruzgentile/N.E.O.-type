@@ -72,7 +72,7 @@ export function StatsView({ state, lang }: { state: AppState; lang: LangId }) {
     <div className="frame view">
       <h2>Estadísticas · {LANGS[lang].name}</h2>
       <div className="sub">Teclado {layout.name}. El mapa de calor muestra qué tan cerca está cada tecla del objetivo.</div>
-      <div className="cards">
+      <div className="cards" data-tour="stats-body">
         <div className="stat-card"><div className="l">LECCIONES</div><div className="v">{totalLessons}</div></div>
         <div className="stat-card"><div className="l">TIEMPO PRACTICADO</div><div className="v">{Math.round(totalMs / 60000)} min</div></div>
         <div className="stat-card"><div className="l">CARACTERES</div><div className="v">{totalChars.toLocaleString("es-AR")}</div></div>

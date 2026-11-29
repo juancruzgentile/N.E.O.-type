@@ -18,7 +18,7 @@ body {
   font-feature-settings: "liga" 0, "calt" 0;
 }
 button { font: inherit; color: inherit; cursor: pointer; }
-:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ───────── marco con esquinas cortadas ───────── */
 .frame {
@@ -95,6 +95,7 @@ button.pill:hover { border-color: var(--cyan); background: var(--cyan-soft); }
 .ch.pending { opacity: 0.42; }
 .ch.typed { opacity: 1; }
 .ch.auto { opacity: 0.2; }
+.ch.auto.tk-com { opacity: 1; }
 .ch.err { background: color-mix(in srgb, var(--red) 28%, transparent); color: var(--strong) !important; border-radius: 2px; text-shadow: 0 0 8px var(--red); }
 .ch.wrong { color: var(--red) !important; text-decoration: underline wavy var(--red); }
 .ch.cursor { opacity: 1; }
@@ -231,11 +232,13 @@ button.pill:hover { border-color: var(--cyan); background: var(--cyan-soft); }
 .goal-num small { color: var(--text); font-size: 20px; }
 .goal-txt { color: var(--text2); font-size: 16px; }
 .quote { margin: auto 22px 0; padding-top: 22px; font-family: var(--mono); font-size: 14px; letter-spacing: 3px; color: var(--muted); line-height: 1.7; }
-.version { text-align: right; padding: 8px 22px 0; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.version { text-align: right; padding: 8px 22px 0; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
 /* footer */
-.footer { display: flex; align-items: center; gap: 18px; padding: 10px 26px 14px; font-family: var(--mono); font-size: 14px; letter-spacing: 2px; color: var(--muted); }
+.footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 26px 14px; font-family: var(--mono); font-size: 14px; letter-spacing: 2px; color: var(--muted); }
 .footer .b { font-family: var(--brand); color: var(--cyan); font-weight: 700; letter-spacing: 2px; }
+.footer-link { color: var(--accent-text); text-decoration: none; border-bottom: 1px solid transparent; letter-spacing: 0.4px; }
+.footer-link:hover, .footer-link:focus-visible { color: var(--cyan); border-bottom-color: var(--cyan); }
 .footer .grow { flex: 1; }
 .footer .steps { display: flex; gap: 12px; align-items: center; color: var(--accent-text); }
 
@@ -273,6 +276,7 @@ button.pill:hover { border-color: var(--cyan); background: var(--cyan-soft); }
 .setting { padding: 16px 18px; background: var(--panel2); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .setting label { font-weight: 700; letter-spacing: 1px; font-size: 16px; }
 .setting .help { color: var(--muted); font-size: 16px; line-height: 1.35; }
+.pasar-progreso ol { margin: 6px 0; padding-left: 22px; }
 .setting select, .setting input[type="number"], .setting input[type="text"], .setting textarea {
   background: var(--input-bg); color: var(--text); border: 1px solid var(--line2); padding: 8px 10px; font-family: var(--mono); font-size: 16px;
 }

@@ -16,7 +16,7 @@ function TrackRoute({ state, lang }: { state: AppState; lang: LangId }) {
         siguiente, todos los escalones desbloqueados tienen que estar en verde: tus últimas {STEP_WINDOW} lecciones de
         cada uno tienen que promediar {s.targetWpm} WPM y {s.minAccuracy}% de precisión.
       </div>
-      <div className="route">
+      <div className="route" data-tour="routes-list">
         {infos.map((x) => (
           <div key={x.id} className={`route-row step-row ${x.state === "locked" ? "locked" : ""} ${x.index === getProfile(state, lang).stage ? "current" : ""}`}>
             <span className="n">{String(x.index + 1).padStart(2, "0")}</span>
@@ -56,7 +56,7 @@ export function RoutesView({ state, lang }: { state: AppState; lang: LangId }) {
         {s.minAccuracy}% de precisión.
       </div>
       {layout.notes && !layout.learned && <div className="note">{layout.notes}</div>}
-      <div className="route">
+      <div className="route" data-tour="routes-list">
         {LANGS[lang].stages.map((chars, i) => {
           const playable = playableChars(chars, s);
           const skipped = chars.filter((c) => !isTypeable(layout, c));
@@ -71,7 +71,7 @@ export function RoutesView({ state, lang }: { state: AppState; lang: LangId }) {
               <span className="desc">
                 {symbolInfo(chars[0], lang)}
                 {skipped.length > 0 && s.excludeMissing && (
-                  <span style={{ color: "var(--dim)" }}> · se salta: {skipped.join(" ")} no tiene tecla</span>
+                  <span style={{ color: "var(--muted)" }}> · se salta: {skipped.join(" ")} no tiene tecla</span>
                 )}
               </span>
               <span className="combo">

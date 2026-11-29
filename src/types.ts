@@ -9,8 +9,14 @@ export type DbEngineId = "sqlite" | "mysql" | "postgresql" | "mongodb";
 export type LayoutId = "it" | "us" | "es" | "latam";
 export type ErrorMode = "block" | "advance" | "strict";
 export type Mode = "guided" | "free";
-export type View = "languages" | "practice" | "routes" | "stats" | "challenges" | "library" | "interview" | "achievements" | "settings";
+export type View = "today" | "languages" | "practice" | "routes" | "stats" | "challenges" | "library" | "interview" | "achievements" | "settings";
 export type ThemeId = "cyber" | "neon" | "synthwave" | "matrix" | "tokyo" | "light";
+export type DuracionHoy = 10 | 20 | 30;
+
+export interface RegistroHoy {
+  minutos: DuracionHoy;
+  hechos: string[];
+}
 
 /** Cómo escribe el usuario un símbolo en su teclado real (aprendido o calibrado). */
 export interface LearnedKey {
@@ -189,6 +195,8 @@ export interface AppState {
   frameworksChecked: boolean;
   /** lectura de las clases: id del tema → secciones leídas (1, 2…) y la última en la que estuviste */
   lectura: Record<string, Lectura>;
+  /** avance de la sesión diaria "Hoy": YYYY-MM-DD → duración y pasos marcados como hechos */
+  hoy: Record<string, RegistroHoy>;
 }
 
 export interface Lectura {

@@ -1,4 +1,5 @@
-import type { ErrorMode, Sample } from "../types";
+import { highlight } from "../highlight";
+import type { ErrorMode, LangId, Sample } from "../types";
 
 /**
  * "done" solo se devuelve si la última pulsación fue correcta. Si fue un error
@@ -11,6 +12,68 @@ export interface SessionOptions {
   manualIndent?: boolean;
   /** ancho de una sangría con espacios: Tab avanza hasta el próximo múltiplo */
   tabWidth?: number;
+  /** lenguaje para saltear comentarios de línea solo-lectura (ejemplos de Biblioteca) */
+  skipComments?: LangId | null;
+}
+
+/**
+ * Marca qué posiciones de `text` corresponden a comentarios (y sus espacios
+ * previos) para poder mostrarlos sin obligar a escribirlos. Si todo el bloque
+ * fuera solo comentario sin nada de código/comando, devuelve todo en `false`
+ * para que la entrada siga siendo practicable.
+ */
+export function commentSkipMask(text: string, lang: LangId): boolean[] {
+  const skip = new Array<boolean>(text.length).fill(false);
+  if (!text) return skip;
+  const toks = highlight(text, lang);
+  let pos = 0;
+  while (pos <= text.length) {
+    const nl = text.indexOf("\n", pos);
+    const end = nl === -1 ? text.length : nl;
+    let hasCode = false;
+    let hasCom = false;
+    for (let i = pos; i < end; i++) {
+      if (toks[i] === "com") hasCom = true;
+      else if (text[i] !== " " && text[i] !== "\t") hasCode = true;
+    }
+    if (hasCom && !hasCode) {
+      for (let i = pos; i < end; i++) skip[i] = true;
+      if (end < text.length) skip[end] = true;
+    } else if (hasCom && hasCode) {
+      let i = pos;
+      while (i < end) {
+        if (toks[i] !== "com") {
+          i++;
+          continue;
+        }
+        let k = i;
+        while (k > pos && (text[k - 1] === " " || text[k - 1] === "\t")) {
+          k--;
+          skip[k] = true;
+        }
+        while (i < end && toks[i] === "com") {
+          skip[i] = true;
+          i++;
+        }
+      }
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  let sawSkipped = false;
+  for (let i = text.length - 1; i >= 0; i--) {
+    if (skip[i]) {
+      sawSkipped = true;
+      continue;
+    }
+    if (text[i] === "\n" && sawSkipped) {
+      skip[i] = true;
+      continue;
+    }
+    break;
+  }
+  const hasTypeableChar = [...text].some((c, i) => !skip[i] && c !== " " && c !== "\n" && c !== "\t");
+  return hasTypeableChar ? skip : new Array<boolean>(text.length).fill(false);
 }
 
 /**
@@ -23,6 +86,7 @@ export class TypingSession {
   readonly auto: boolean[];
   readonly manualIndent: boolean;
   readonly tabWidth: number;
+  readonly skippedComments: boolean;
   pos = 0;
   /** posiciones con error en el primer intento */
   errors = new Set<number>();
@@ -41,17 +105,25 @@ export class TypingSession {
     this.manualIndent = opts.manualIndent ?? false;
     this.tabWidth = Math.max(1, opts.tabWidth ?? 4);
     this.auto = new Array(text.length).fill(false);
-    if (this.manualIndent) return;
-    let lineStart = true;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === "\n") {
-        lineStart = true;
-        continue;
+    let skippedComments = false;
+    if (!this.manualIndent) {
+      let lineStart = true;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === "\n") {
+          lineStart = true;
+          continue;
+        }
+        if (lineStart && ch === " ") this.auto[i] = true;
+        else lineStart = false;
       }
-      if (lineStart && ch === " ") this.auto[i] = true;
-      else lineStart = false;
     }
+    if (opts.skipComments) {
+      const mask = commentSkipMask(text, opts.skipComments);
+      skippedComments = mask.some(Boolean);
+      for (let i = 0; i < text.length; i++) if (mask[i]) this.auto[i] = true;
+    }
+    this.skippedComments = skippedComments;
     this.skipAuto();
   }
 
@@ -61,6 +133,13 @@ export class TypingSession {
 
   get typeable() {
     return this.auto.filter((a) => !a).length;
+  }
+
+  /** Texto exacto que la persona tiene que teclear (excluye sangrías y comentarios salteados). */
+  get typeableText(): string {
+    let out = "";
+    for (let i = 0; i < this.text.length; i++) if (!this.auto[i]) out += this.text[i];
+    return out;
   }
 
   private skipAuto() {

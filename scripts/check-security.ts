@@ -2,6 +2,7 @@
 // Uso: npm run test:security (requiere haber corrido npm run build).
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { MAX_AVATAR_CHARS, safeAvatar, sanitizeState } from "../src/sanitize";
 import { initialState } from "../src/store";
 import { stageCount } from "../src/data/curriculum";
@@ -213,6 +214,64 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
   ok(JSON.stringify(clean({ version: 1 }).review) === "{}", "sin repaso queda un objeto vacío");
 }
 
+// ── sesión diaria (hoy) y fechas reales de calendario (M3) ──
+{
+  const mucho = Object.fromEntries(
+    Array.from({ length: 401 }, (_, i) => [new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), { minutos: 20, hechos: ["calentamiento"] }]),
+  );
+  const st401 = clean({ version: 1, hoy: mucho });
+  const keys401 = Object.keys(st401.hoy);
+  const muchoConNulos = {
+    ...mucho,
+    "2026-12-30": "mal",
+    "2026-12-31": null,
+  };
+  const stConNulos = clean({ version: 1, hoy: muchoConNulos });
+  ok(
+    Object.keys(stConNulos.hoy).length === 400 && !("2025-01-01" in stConNulos.hoy) && !("2026-12-31" in stConNulos.hoy),
+    "M3: valores nulos o inválidos en fechas recientes no desplazan registros válidos de hoy",
+  );
+
+  // M3: total no finito (1e309 -> Infinity) tampoco debe desplazar entrevistas válidas
+  const muchasIv = Object.fromEntries(
+    Array.from({ length: 64 }, (_, i) => [
+      `i${1762300000000 + i}`,
+      { ts: 1762300000000 + i, puesto: "general", lang: "python", nivel: "junior", minutos: 15, ms: 5000, ok: 5, total: 8, areas: {} },
+    ]),
+  );
+  const stIv = clean({
+    version: 1,
+    interviews: {
+      ...muchasIv,
+      i1999999999999: { ts: 1999999999999, puesto: "general", lang: "python", nivel: "junior", minutos: 15, ms: 5000, ok: 1, total: Infinity, areas: {} },
+    },
+  });
+  ok(
+    Object.keys(stIv.interviews).length === 60 && !("i1999999999999" in stIv.interviews) && "i1762300000004" in stIv.interviews,
+    "M3: interviews con total no finito (Infinity) no desplazan entrevistas válidas",
+  );
+
+  const fakePasos = JSON.stringify(Array.from({ length: 12 }, (_, i) => `falso-${i}`).concat(["calentamiento", "memoria"]));
+  const st = clean(JSON.parse(`{
+    "version": 1,
+    "days": { "2026-02-31": 120, "2026-11-28": 60 },
+    "hoy": {
+      "2026-11-28": { "minutos": 10, "hechos": ${fakePasos} },
+      "2026-02-31": { "minutos": 20, "hechos": ["calentamiento"] },
+      "no-es-fecha": { "minutos": 20, "hechos": ["calentamiento"] },
+      "2026-11-29": { "minutos": 999, "hechos": "mal" },
+      "__proto__": { "minutos": 30, "hechos": ["calentamiento"] }
+    }
+  }`));
+  const hoy = st.hoy["2026-11-28"];
+  const manana = st.hoy["2026-11-29"];
+  ok(!("2026-02-31" in st.days) && st.days["2026-11-28"] === 60, "M3: days descarta fechas inexistentes como 2026-02-31");
+  ok(hoy?.minutos === 10 && JSON.stringify(hoy.hechos) === '["calentamiento","memoria"]', "M3: hoy conserva solo pasos reconocidos sin dejarse desplazar por IDs desconocidos");
+  ok(manana?.minutos === 20 && JSON.stringify(manana.hechos) === "[]", "hoy: minutos inválidos vuelven a 20 y hechos no-array se vacían");
+  ok(Object.keys(st.hoy).length === 2 && !Object.prototype.hasOwnProperty.call(st.hoy, "__proto__") && !("2026-02-31" in st.hoy), "hoy: descarta fechas inválidas/inexistentes y no contamina Object.prototype");
+  ok(JSON.stringify(clean({ version: 1 }).hoy) === "{}", "sin registros de hoy queda un objeto vacío");
+}
+
 // ── Content Security Policy del build ──
 let html = "";
 try {
@@ -238,6 +297,66 @@ if (html) {
     "el JS incrustado no contiene <!-- ni <script (no puede alterar el cierre del elemento)",
   );
   ok(scripts.length === (html.match(/<\/script>/g) ?? []).length, "cada <script> tiene exactamente un cierre");
+}
+
+// ── Content Security Policy de la web (dist-web/) ──
+// La lista es exacta a propósito: abrir cualquier otra cosa (un dominio, unsafe-inline, connect-src…) hace fallar
+// esta prueba, y hay que cambiarla acá a conciencia.
+let web = "";
+try {
+  web = readFileSync("dist-web/index.html", "utf8");
+} catch {
+  ok(false, "existe dist-web/index.html (correr npm run build antes)");
+}
+if (web) {
+  const csp = web.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1] ?? "";
+  const permitido: Record<string, string> = {
+    "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self' data: blob:", "font-src": "'self'",
+    "media-src": "blob:", "connect-src": "'none'", "worker-src": "'self'", "object-src": "'none'", "frame-src": "'none'",
+    "manifest-src": "'self'", "base-uri": "'none'", "form-action": "'none'", "require-trusted-types-for": "'script'",
+    "trusted-types": "neo-sw",
+  };
+  const tiene = Object.fromEntries(csp.split(";").map((d) => d.trim()).filter(Boolean).map((d) => [d.split(/\s+/)[0], d.split(/\s+/).slice(1).join(" ")]));
+  const distintas = [...new Set([...Object.keys(permitido), ...Object.keys(tiene)])].filter((k) => permitido[k] !== tiene[k]);
+  ok(distintas.length === 0, `la CSP de la web abre solo el mismo sitio para scripts, estilos, fuentes, worker y manifest${distintas.length ? " — distinto: " + distintas.map((k) => `${k} ${tiene[k] ?? "(falta)"}`).join("; ") : ""}`);
+  ok(web.indexOf("Content-Security-Policy") < web.search(/<script\b|<link\b[^>]*stylesheet/i), "la CSP de la web va antes que cualquier script o estilo");
+  ok(!/<script\b(?![^>]*\bsrc=)[^>]*>|<style\b|\son[a-z]+=/i.test(web), "la web no tiene scripts, estilos ni manejadores incrustados");
+  ok([...web.matchAll(/\b(?:src|href)="([^"]+)"/g)].every((m) => m[1].startsWith("./") || m[1].startsWith("data:image/svg+xml,")), "la web solo carga archivos propios");
+  const sw = readFileSync("dist-web/sw.js", "utf8");
+  ok(/origin !== location\.origin\) return;/.test(sw) && !/https?:\/\//.test(sw) && !/localStorage|indexedDB/.test(sw), "el service worker solo atiende el mismo sitio y no toca el progreso");
+  ok(/PREFIJO = "neo:" \+ encodeURIComponent\(SCOPE\) \+ ":"/.test(sw) && /!url\.pathname\.startsWith\(SCOPE\)/.test(sw), "M11: el service worker delimita por ámbito codificado sin colisiones entre prefijos");
+  ok(/CORE = /.test(sw) && !/"assets\/rust-[^"]+"/.test(sw.split("const TEMAS")[0]), "M10: la primera instalación de la PWA precachea solo el núcleo sin forzar temas");
+  // Simula activación del SW en /app/ junto a un ámbito anidado /app/:sub/ y otro hermano /otro/
+  {
+    const handlers: Record<string, (e: { waitUntil: (p: Promise<unknown>) => void }) => void> = {};
+    const keys = [
+      "neo:%2Fapp%2F:0.0.1-old",
+      "neo:%2Fapp%2F%3Asub%2F:1.0.0-abc",
+      "neo:%2Fotro%2F:1.0.0-def",
+    ];
+    const deleted: string[] = [];
+    const cachesMock = {
+      keys: async () => [...keys],
+      delete: async (k: string) => { deleted.push(k); return true; },
+      open: async () => ({ addAll: async () => {}, match: async () => undefined, put: async () => {} }),
+    };
+    const selfMock = {
+      location: { href: "https://ejemplo.local/app/sw.js", origin: "https://ejemplo.local" },
+      addEventListener: (ev: string, fn: (e: { waitUntil: (p: Promise<unknown>) => void }) => void) => { handlers[ev] = fn; },
+      clients: { claim: async () => {} },
+      skipWaiting: async () => {},
+    };
+    runInNewContext(sw, { self: selfMock, location: selfMock.location, caches: cachesMock, URL, Promise, fetch: async () => new Response("") });
+    let pending: Promise<unknown> = Promise.resolve();
+    handlers.activate?.({ waitUntil: (p) => { pending = p; } });
+    await pending;
+    ok(
+      deleted.length === 1 && deleted[0] === "neo:%2Fapp%2F:0.0.1-old",
+      "M11: activate borra solo cachés viejas de /app/ y conserva ámbitos anidados (/app/:sub/) y hermanos",
+    );
+  }
+  const registro = readFileSync("src/web.ts", "utf8");
+  ok(/createPolicy\("neo-sw"/.test(registro) && /if \(u !== "\.\/sw\.js"\) throw/.test(registro), "la política de Trusted Types de la web solo deja pasar ./sw.js");
 }
 
 console.log(failed ? `\n${failed} test(s) fallaron` : "\nTodos los tests de seguridad pasaron");

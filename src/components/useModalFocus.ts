@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 const FOCUSABLE = "button:not([disabled]), textarea, input, select, a[href], [tabindex]:not([tabindex='-1'])";
 
@@ -10,12 +10,17 @@ let open = 0;
  * (ni el teclado ni los lectores de pantalla llegan a ella), Tab y Shift+Tab
  * dan la vuelta dentro del diálogo y al cerrarlo el foco vuelve a donde estaba.
  */
-export function useModalFocus(boxRef: RefObject<HTMLElement | null>) {
+export function useModalFocus(boxRef: RefObject<HTMLElement | null>, initialFocus?: RefObject<HTMLElement | null>) {
+  // captura síncrona al montar: evita que autoFocus mueva activeElement antes de correr useEffect
+  const beforeRef = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = beforeRef.current;
     const root = document.getElementById("root");
     open++;
     if (root) root.inert = true;
+    if (initialFocus?.current && document.contains(initialFocus.current)) {
+      initialFocus.current.focus();
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.defaultPrevented) return;
@@ -42,5 +47,5 @@ export function useModalFocus(boxRef: RefObject<HTMLElement | null>) {
       if (root && open === 0) root.inert = false;
       if (before && document.contains(before)) before.focus();
     };
-  }, [boxRef]);
+  }, [boxRef, initialFocus]);
 }
