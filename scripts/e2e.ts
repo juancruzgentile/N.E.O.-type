@@ -2,7 +2,7 @@
 // (dist-web/) con el argumento "web".
 // Uso: npm run build && npm run test:e2e (o npm run test:e2e:web)
 // El navegador se instala una vez con: npx playwright-core install --only-shell chromium
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
@@ -298,18 +298,23 @@ try {
     backup.settings.musicVolume = 0.25;
     backup.settings.musicStation = 2;
     backup.settings.userName = "Importado";
-    const path = resolve(tmpdir(), "neontype-e2e.json");
-    writeFileSync(path, JSON.stringify(backup));
-    await page.locator('input[type="file"][accept="application/json"]').setInputFiles(path);
-    await page.getByText("Progreso importado.").waitFor({ timeout: 5000 });
-    ok((await state(page)).settings.userName === "Importado", "importar reemplaza el progreso");
-    const vol = Number(await page.getByLabel("Volumen").inputValue());
-    ok(Math.abs(vol - 0.25) < 1e-9, "el volumen importado llega al reproductor");
-    const title = await page.locator(".player-title").textContent();
-    await page.getByRole("button", { name: "Siguiente" }).click();
-    await page.waitForTimeout(100);
-    ok((await state(page)).settings.musicStation === 3, `la estación importada es el punto de partida (${title})`);
-    await ctx.close();
+    const dir = mkdtempSync(join(tmpdir(), "neontype-e2e-"));
+    const path = join(dir, "neontype-e2e.json");
+    try {
+      writeFileSync(path, JSON.stringify(backup));
+      await page.locator('input[type="file"][accept="application/json"]').setInputFiles(path);
+      await page.getByText("Progreso importado.").waitFor({ timeout: 5000 });
+      ok((await state(page)).settings.userName === "Importado", "importar reemplaza el progreso");
+      const vol = Number(await page.getByLabel("Volumen").inputValue());
+      ok(Math.abs(vol - 0.25) < 1e-9, "el volumen importado llega al reproductor");
+      const title = await page.locator(".player-title").textContent();
+      await page.getByRole("button", { name: "Siguiente" }).click();
+      await page.waitForTimeout(100);
+      ok((await state(page)).settings.musicStation === 3, `la estación importada es el punto de partida (${title})`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      await ctx.close();
+    }
   }
 
   // 5b. pasar el progreso de NeonType.html a la web: guía en la web, copia antes de importar y nada se pierde
