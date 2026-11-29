@@ -12,6 +12,7 @@ import { type Browser, type Page, chromium } from "playwright-core";
 import { PROJECTS } from "../src/projects/projects";
 import { LANGS } from "../src/data/curriculum";
 import { TOPICS } from "../src/library/index";
+import { PORTFOLIO_URL } from "../src/engine/resumen";
 import { entryId } from "../src/library/search";
 import { BANCO } from "../src/interview/bank/index";
 
@@ -1714,7 +1715,7 @@ try {
     ok(
       copiedHoy.includes("N.E.O.-type") &&
         copiedHoy.includes("Bloques listos:") &&
-        copiedHoy.includes("https://jcg-torino.vercel.app") &&
+        copiedHoy.split("\n").at(-1) === PORTFOLIO_URL &&
         !copiedHoy.includes("SecretoPrivado"),
       "Etapa 4: Copiar resumen en Hoy genera texto con avance y enlace al portfolio sin PII",
     );
@@ -1730,7 +1731,7 @@ try {
     ok(
       copiedPractice.includes("WPM") &&
         copiedPractice.includes("%") &&
-        copiedPractice.includes("https://jcg-torino.vercel.app") &&
+        copiedPractice.split("\n").at(-1) === PORTFOLIO_URL &&
         !copiedPractice.includes("SecretoPrivado"),
       "Etapa 4: Copiar resumen tras completar lección incluye métricas y enlace al portfolio sin PII",
     );
