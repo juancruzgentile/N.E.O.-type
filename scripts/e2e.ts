@@ -1414,6 +1414,14 @@ try {
     await page.waitForTimeout(100);
     ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras dos Atrás restaura la entrada exacta del desafío");
     await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: abrir confirmación desde la interfaz y cancelar tras dos Atrás también restaura el desafío");
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
     await page.getByRole("button", { name: "Sí, salir" }).click();
     await page.locator(".challenge").first().waitFor();
 
@@ -1450,8 +1458,12 @@ try {
     await page.evaluate(() => document.querySelector(".calib")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Dead", code: "Quote", bubbles: true, cancelable: true })));
     await page.getByText("tecla muerta").waitFor();
     await page.getByRole("button", { name: "No lo tengo" }).focus();
-    await page.keyboard.press("Enter");
-    ok(/2 de \d+/.test((await page.locator(".calib").textContent()) ?? ""), "L2: Enter sobre 'No lo tengo' en Calibración activa el botón");
+    await page.keyboard.press("Space");
+    ok(
+      /2 de \d+/.test((await page.locator(".calib").textContent()) ?? "") &&
+        Object.keys((await state(page)).settings.keymap.it ?? {}).length === 0,
+      "L2: Espacio sobre 'No lo tengo' con tecla muerta pendiente omite sin calibrar",
+    );
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Space");
     ok(/2 de \d+/.test((await page.locator(".calib").textContent()) ?? ""), "L2: omitir limpia la tecla muerta pendiente y no salta el símbolo siguiente con Espacio");
@@ -1460,13 +1472,23 @@ try {
     await page.getByRole("dialog", { name: "Calibrar teclado" }).waitFor({ state: "detached" });
     ok(true, "L2: Espacio sobre 'Terminar' en Calibración cierra el modal");
 
-    // M9: un evento storage atrasado con un estado viejo no pisa el almacenamiento actual
+    // M9: un evento storage atrasado con un estado viejo (incluso si readRaw falla o falta la clave) no pisa el estado actual
     await page.evaluate(() => {
       const viejo = JSON.stringify({ version: 1, lang: "rust", mode: "guided", settings: { userName: "ViejaTab", tutorialDone: true, showSplash: false } });
       window.dispatchEvent(new StorageEvent("storage", { key: "neontype:v1", newValue: viejo }));
+      const origGet = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (k: string) {
+        if (k === "neontype:v1") throw new DOMException("SecurityError");
+        return origGet.call(this, k);
+      };
+      try {
+        window.dispatchEvent(new StorageEvent("storage", { key: "neontype:v1", newValue: viejo }));
+      } finally {
+        Storage.prototype.getItem = origGet;
+      }
     });
     await page.waitForTimeout(80);
-    ok((await page.locator(".uname").textContent()) === "Juan", "M9: un evento storage atrasado no desincroniza el estado vigente en localStorage");
+    ok((await page.locator(".uname").textContent()) === "Juan", "M9: evento storage atrasado con lectura válida o fallida no desincroniza el estado");
 
     // M9: si localStorage falla al guardar el import, conserva el estado anterior y avisa error
     await page.evaluate(() => {
@@ -1526,6 +1548,24 @@ try {
         `Etapa 3: cerrar la guía en ${navLabel} con Esc devuelve el foco al botón '?'`,
       );
     }
+
+    // Etapa 3: botón "?" desaparece durante sesión de práctica activa o entrevista simulada en vivo
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".code-box").waitFor();
+    ok((await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 1, "Etapa 3: '?' visible en Práctica sin pulsaciones");
+    await focusPractice(page);
+    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    ok(true, "Etapa 3: '?' se oculta mientras hay una lección en curso");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor();
+    ok(true, "Etapa 3: '?' reaparece al reiniciar la lección");
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.getByRole("button", { name: "Empezar la entrevista" }).click();
+    await page.locator(".iv-live").waitFor();
+    await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    ok(true, "Etapa 3: '?' se oculta también durante una entrevista simulada");
 
     ok(errors.length === 0, `Etapa 3 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();

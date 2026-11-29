@@ -42,21 +42,28 @@ export default function App() {
   // true cuando el menú se abre desde la app (no al arrancar)
   const [fromApp, setFromApp] = useState(false);
   // proyecto abierto y si tiene un intento a medias (para preguntar antes de salir)
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const syncBusy = useCallback(() => {
+    setSessionBusy(projectBusy.current || interviewBusy.current || practiceBusy.current);
+  }, []);
   const [projectId, setProjectId] = useState<string | null>(null);
   const projectBusy = useRef(false);
   const onProjectBusy = useCallback((b: boolean) => {
     projectBusy.current = b;
-  }, []);
+    syncBusy();
+  }, [syncBusy]);
   // entrevista simulada en curso
   const interviewBusy = useRef(false);
   const onInterviewBusy = useCallback((b: boolean) => {
     interviewBusy.current = b;
-  }, []);
+    syncBusy();
+  }, [syncBusy]);
   // lección o desafío con pulsaciones activas
   const practiceBusy = useRef(false);
   const onPracticeBusy = useCallback((b: boolean) => {
     practiceBusy.current = b;
-  }, []);
+    syncBusy();
+  }, [syncBusy]);
   // pedidos de arranque directo de repaso desde Hoy (M4)
   const [practiceReviewReq, setPracticeReviewReq] = useState(0);
   const [interviewReviewReq, setInterviewReviewReq] = useState(0);
@@ -69,7 +76,7 @@ export default function App() {
   /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
   const guard = (fn: () => void, originIdx: number | null = null) => {
     if (projectBusy.current || interviewBusy.current || practiceBusy.current) {
-      setPendingLeave((prev) => ({ fn, originIdx: prev ? prev.originIdx : originIdx }));
+      setPendingLeave((prev) => ({ fn, originIdx: prev?.originIdx ?? originIdx }));
     } else {
       fn();
     }
@@ -176,10 +183,10 @@ export default function App() {
 
   useEffect(() => {
     setManualTour(null);
-  }, [current, challengeLabel]);
+  }, [current, challengeLabel, sessionBusy]);
 
   const autoTour = current === "practice" && !!lang && !challenge && !state.settings.tutorialDone;
-  const showManualTour = !!manualTour && manualTour.view === current && !challengeLabel;
+  const showManualTour = !!manualTour && manualTour.view === current && !challengeLabel && !sessionBusy;
   const manualSteps = showManualTour && current !== "practice" ? zoneTourSteps(current) : undefined;
 
   if (splash) {
@@ -229,7 +236,7 @@ export default function App() {
           }}
           onPickLang={() => goto("languages")}
           onMenu={() => setAskMenu(true)}
-          onHelp={!challengeLabel ? () => { if (!interviewBusy.current) setManualTour({ view: current, welcome: false }); } : undefined}
+          onHelp={!challengeLabel && !sessionBusy ? () => setManualTour({ view: current, welcome: false }) : undefined}
         />
         <MobileNav view={current} hasLang={!!lang} setView={goto} />
         <div className="body">
@@ -413,6 +420,10 @@ export default function App() {
           cancelLabel="Seguir acá"
           onConfirm={() => {
             setAskMenu(false);
+            projectBusy.current = false;
+            interviewBusy.current = false;
+            practiceBusy.current = false;
+            setSessionBusy(false);
             setChallenge(null);
             setProjectId(null);
             setRecallSel(null);
@@ -464,6 +475,7 @@ export default function App() {
             projectBusy.current = false;
             interviewBusy.current = false;
             practiceBusy.current = false;
+            setSessionBusy(false);
             fn();
           }}
           onCancel={() => {

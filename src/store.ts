@@ -232,13 +232,12 @@ export function useAppState() {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== KEY || e.newValue === null) return;
       const currentRaw = readRaw();
-      if (currentRaw !== null && e.newValue !== currentRaw) return;
-      const incoming = currentRaw ?? e.newValue;
-      if (incoming === known.current) return;
-      const theirs = fromStorage(incoming);
+      if (currentRaw === null || e.newValue !== currentRaw) return;
+      if (currentRaw === known.current) return;
+      const theirs = fromStorage(currentRaw);
       if (!theirs) return;
       const b = base.current ?? theirs;
-      known.current = incoming;
+      known.current = currentRaw;
       base.current = theirs;
       setState((ours) => mergeStates(b, ours, theirs));
     };

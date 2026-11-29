@@ -64,7 +64,7 @@ export function KeyCalibration({ state, update, onClose }: { state: AppState; up
       if (done) return;
       if (["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "Tab"].includes(e.key)) return;
       const el = e.target instanceof Element ? e.target : null;
-      if (el?.closest("button, a, input, select, textarea") && (e.key === "Enter" || (e.code === "Space" && !deadRef.current))) {
+      if (el?.closest("button, a, input, select, textarea") && (e.key === "Enter" || e.code === "Space")) {
         return;
       }
       e.preventDefault();
