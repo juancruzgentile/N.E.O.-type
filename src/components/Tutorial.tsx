@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { LangId, Mode } from "../types";
+import type { LangId, Mode, View } from "../types";
 import { isTrack } from "../data/curriculum";
 
-interface Step {
+export interface Step {
   /** valores de data-tour posibles, en orden de preferencia: se usa el primero visible */
   target: string[];
   kicker: string;
   text: string;
 }
 
-/** Pasos del recorrido según lo que se está practicando. */
+/** Pasos del recorrido de práctica según lenguaje/ruta y modo. */
 export function tutorialSteps(lang: LangId, mode: Mode): Step[] {
   const track = isTrack(lang);
   const progress: Step =
@@ -50,11 +50,156 @@ export function tutorialSteps(lang: LangId, mode: Mode): Step[] {
       text: "Velocidad y precisión de tu última lección terminada, comparadas con las anteriores, más tu puntuación total y tu racha de días seguidos. En Estadísticas ves la evolución completa.",
     },
     {
+      target: ["subnav"],
+      kicker: "SUBSECCIONES",
+      text: "Cada zona agrupa pantallas relacionadas acá arriba. En Entrenar pasás rápido entre Práctica, Rutas y Lenguajes sin cargar el menú lateral.",
+    },
+    {
       target: ["nav"],
-      kicker: "EXPLORÁ",
-      text: "Rutas, Estadísticas, Desafíos, Logros y Ajustes (música, temas y animaciones). Podés repetir este recorrido desde Ajustes cuando quieras.",
+      kicker: "LAS 5 ZONAS",
+      text: "Recorré toda la app desde el menú: Hoy (plan diario), Entrenar (práctica y rutas), Aprender (Biblioteca con clases y referencia), Resolver (desafíos, proyectos y entrevistas), Progreso y Ajustes. Abrí la guía de cualquier pantalla con el botón ? de arriba.",
     },
   ];
+}
+
+/** Pasos contextuales para el botón "?" en cada pantalla fuera de Práctica. */
+export function zoneTourSteps(view: View): Step[] {
+  switch (view) {
+    case "today":
+      return [
+        {
+          target: ["hoy-duracion"],
+          kicker: "TIEMPO DISPONIBLE",
+          text: "Elegí 10, 20 o 30 minutos para adaptar el plan diario de hoy según tu tiempo real.",
+        },
+        {
+          target: ["hoy-resumen"],
+          kicker: "PULSO DEL DÍA",
+          text: "Acá ves cuántos bloques marcaste como hechos, los minutos practicados hoy y tu racha de días consecutivos.",
+        },
+        {
+          target: ["hoy-lista"],
+          kicker: "CUATRO BLOQUES",
+          text: "Cada tarjeta combina calentamiento, repaso pendiente, lectura de clase y memoria activa con un botón directo para empezar.",
+        },
+      ];
+    case "library":
+      return [
+        {
+          target: ["lib-search"],
+          kicker: "BÚSQUEDA GLOBAL",
+          text: "Buscá cualquier comando, concepto o función en todos los temas visibles con / o Ctrl+K.",
+        },
+        {
+          target: ["lib-nav"],
+          kicker: "ÍNDICE DE TEMAS",
+          text: "Volvé a la Portada con el mapa de aprendizaje o saltá entre lenguajes, infraestructura y herramientas de IA.",
+        },
+        {
+          target: ["lib-content"],
+          kicker: "CLASE Y REFERENCIA",
+          text: "Empezá por Portada y mapa, seguí las clases paso a paso y practicá ejemplos de la referencia para sumarlos al repaso.",
+        },
+      ];
+    case "challenges":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA RESOLVER",
+          text: "Acá alternás entre Desafíos y proyectos de código real y la sección de Entrevistas técnicas.",
+        },
+        {
+          target: ["challenges-modes"],
+          kicker: "DESAFÍOS CRONOMETRADOS",
+          text: "Ponete a prueba con Sprints de 30, 60 o 120 segundos o intentá completar un bloque sin un solo error.",
+        },
+        {
+          target: ["challenges-projects"],
+          kicker: "PROYECTOS Y MEMORIA",
+          text: "Más abajo tenés 21 proyectos completos con sangrías reales, ejercicios de recuerdo activo y atajos de VS Code o Vim.",
+        },
+      ];
+    case "interview":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA RESOLVER",
+          text: "Cuando ya elegiste lenguaje, desde esta barra pasás al instante entre Entrevistas y Desafíos y proyectos.",
+        },
+        {
+          target: ["interview-tabs"],
+          kicker: "TRES MODOS",
+          text: "Podés rendir una entrevista simulada con reloj, practicar preguntas con devolución inmediata o estudiar el banco completo.",
+        },
+        {
+          target: ["interview-body"],
+          kicker: "ENTRENAMIENTO Y REPASO",
+          text: "Las preguntas que fallás quedan guardadas automáticamente para volverlas a repasar desde acá o desde tu sesión de Hoy.",
+        },
+      ];
+    case "routes":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA ENTRENAR",
+          text: "Cambiá rápidamente entre tu Práctica actual, esta Ruta de desbloqueos y el selector de Lenguajes.",
+        },
+        {
+          target: ["routes-list"],
+          kicker: "CAMINO DE DESBLOQUEOS",
+          text: "Mirá qué símbolos o escalones ya dominaste, cuáles estás calibrando y las combinaciones exactas de tu teclado.",
+        },
+      ];
+    case "languages":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA ENTRENAR",
+          text: "Desde acá elegís lenguaje o ruta y volvés directo a Práctica o Rutas con tu progreso independiente intacto.",
+        },
+        {
+          target: ["langs-grid"],
+          kicker: "LENGUAJES Y RUTAS",
+          text: "Tenés lenguajes de programación por símbolos y rutas trainee prácticas (SQL, Linux, Git, HTML, CSS y formatos).",
+        },
+      ];
+    case "stats":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA PROGRESO",
+          text: "Alterná entre tus Estadísticas de velocidad/precisión y tus Logros desbloqueados.",
+        },
+        {
+          target: ["stats-body"],
+          kicker: "MÉTRICAS Y MAPA DE CALOR",
+          text: "Seguí tu promedio reciente, la curva histórica de WPM/precisión y qué teclas tenés más lentas en el mapa de calor.",
+        },
+      ];
+    case "achievements":
+      return [
+        {
+          target: ["subnav"],
+          kicker: "ZONA PROGRESO",
+          text: "Si ya elegiste lenguaje, desde arriba pasás directo a ver tus gráficos y mapa de calor en Estadísticas.",
+        },
+        {
+          target: ["ach-grid"],
+          kicker: "MEDALLAS Y METAS",
+          text: "Desbloqueá logros por constancia, velocidad, precisión, proyectos, clases leídas y entrevistas aprobadas.",
+        },
+      ];
+    case "settings":
+      return [
+        {
+          target: ["settings-body"],
+          kicker: "AJUSTES Y COPIAS",
+          text: "Configurá temas, teclado físico, calibración de teclas, objetivo diario, copias de seguridad JSON, Biblioteca offline y tutorial.",
+        },
+      ];
+    default:
+      return [];
+  }
 }
 
 /** Primer elemento visible con alguno de los data-tour indicados. */
@@ -76,24 +221,27 @@ const MARGIN = 16;
 
 interface Props {
   name: string;
-  lang: LangId;
+  lang?: LangId | null;
   mode: Mode;
   animations: boolean;
+  stepsOverride?: Step[];
+  startAt?: number;
   onClose: () => void;
 }
 
-/** Bienvenida y recorrido con foco sobre la pantalla de práctica. */
-export function Tutorial({ name, lang, mode, animations, onClose }: Props) {
-  const all = useMemo(() => tutorialSteps(lang, mode), [lang, mode]);
+/** Bienvenida, recorrido de Práctica y guías contextuales por zona. */
+export function Tutorial({ name, lang, mode, animations, stepsOverride, startAt = -1, onClose }: Props) {
+  const all = useMemo(() => stepsOverride ?? tutorialSteps(lang ?? "python", mode), [stepsOverride, lang, mode]);
   // solo los pasos cuyo elemento se ve en este tamaño de ventana
   const [steps, setSteps] = useState<Step[]>([]);
   // -1 = bienvenida; 0..n-1 = pasos del recorrido
-  const [step, setStep] = useState(-1);
+  const [step, setStep] = useState(startAt);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [cardPos, setCardPos] = useState<{ top: number; left: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const beforeRef = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const last = steps.length - 1;
   const current = step >= 0 ? steps[Math.min(step, last)] : undefined;
 
@@ -105,11 +253,11 @@ export function Tutorial({ name, lang, mode, animations, onClose }: Props) {
   }, [all]);
 
   const next = useCallback(() => (step >= last ? onClose() : setStep((s) => s + 1)), [last, onClose, step]);
-  const prev = useCallback(() => setStep((s) => Math.max(-1, s - 1)), []);
+  const prev = useCallback(() => setStep((s) => Math.max(startAt, s - 1)), [startAt]);
 
   // el resto de la app queda inerte mientras el diálogo está abierto; al cerrar, el foco vuelve a un lugar útil
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = beforeRef.current;
     const app = document.querySelector<HTMLElement>(".app");
     app?.setAttribute("inert", "");
     return () => {
@@ -230,6 +378,13 @@ export function Tutorial({ name, lang, mode, animations, onClose }: Props) {
             Con práctica constante vas a desarrollar una memoria muscular excelente para escribir el mejor código del que
             seas capaz.
           </p>
+          <ul className="tour-zones" aria-label="Zonas de la aplicación">
+            <li><b>Hoy</b>: plan diario guiado en 4 bloques de 10, 20 o 30 min.</li>
+            <li><b>Entrenar</b>: práctica guiada/libre, rutas y lenguajes.</li>
+            <li><b>Aprender</b>: Biblioteca con clases, mapa y repaso espaciado.</li>
+            <li><b>Resolver</b>: desafíos, 21 proyectos, memoria y entrevistas.</li>
+            <li><b>Progreso</b>: estadísticas, mapa de calor y logros.</li>
+          </ul>
           <p className="tour-thanks">
             Te deseamos un aprendizaje cómodo y divertido. <b>¡Gracias por usar N.E.O.-type!</b>
           </p>
@@ -267,7 +422,14 @@ export function Tutorial({ name, lang, mode, animations, onClose }: Props) {
       <div
         ref={cardRef}
         className="frame glow tour-card"
-        style={cardPos ? { top: cardPos.top, left: cardPos.left } : { top: "50%", left: "50%", transform: "translate(-50%, -50%)" }}
+        style={
+          cardPos
+            ? { top: cardPos.top, left: cardPos.left }
+            : {
+                top: Math.max(MARGIN, Math.round(window.innerHeight * 0.35)),
+                left: Math.max(MARGIN, Math.round((window.innerWidth - Math.min(500, window.innerWidth - 32)) / 2)),
+              }
+        }
       >
         <div className="tour-head">
           <span className="tour-count">{idx + 1}/{steps.length}</span>
@@ -280,9 +442,9 @@ export function Tutorial({ name, lang, mode, animations, onClose }: Props) {
           </div>
           <span className="grow" />
           <button className="btn small" onClick={onClose}>Saltar</button>
-          <button className="btn small" onClick={prev}>Atrás</button>
+          {!(startAt >= 0 && idx === 0) && <button className="btn small" onClick={prev}>Atrás</button>}
           <button ref={primaryRef} className="btn small primary" onClick={next}>
-            {idx === last ? "Empezar (Enter)" : "Siguiente (Enter)"}
+            {idx === last ? (startAt >= 0 ? "Entendido (Enter)" : "Empezar (Enter)") : "Siguiente (Enter)"}
           </button>
         </div>
       </div>

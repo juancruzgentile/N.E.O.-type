@@ -53,14 +53,14 @@ export function InterviewView({ state, update, onBusy, startReview, onConsumeSta
           <div className="sub">
             {BANCO.length} preguntas para prepararte. Estudialas en el banco, practicalas con corrección al instante o ponete a prueba con una entrevista simulada.
           </div>
-          <div className="seg iv-tabs" role="tablist" aria-label="Entrevistas" onKeyDown={tabKeys}>
+          <div className="seg iv-tabs" data-tour="interview-tabs" role="tablist" aria-label="Entrevistas" onKeyDown={tabKeys}>
             {TABS.map((t) => (
               <button key={t.id} role="tab" id={`iv-tab-${t.id}`} aria-controls="iv-panel" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>{t.nombre}</button>
             ))}
           </div>
         </>
       )}
-      <div {...(!vivo && { id: "iv-panel", role: "tabpanel", "aria-labelledby": `iv-tab-${tab}` })}>
+      <div data-tour="interview-body" {...(!vivo && { id: "iv-panel", role: "tabpanel", "aria-labelledby": `iv-tab-${tab}` })}>
       {tab === "entrevista" && (
         <InterviewExam state={state} update={update} onLive={onLive} onRepasar={(preguntas) => { setRepaso((r) => ({ n: (r?.n ?? 0) + 1, preguntas })); setTab("practicar"); }} />
       )}

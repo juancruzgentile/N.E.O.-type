@@ -5,7 +5,7 @@ import { LANGS, isTrack, stageCount } from "../data/curriculum";
 import { progressToNext } from "../engine/stats";
 import { getProfile, today } from "../store";
 import {
-  IconBook, IconChart, IconChevron, IconClock, IconCross, IconExpand, IconGear, IconHome, IconKeyboard, IconPulse, IconTrophy,
+  IconBook, IconChart, IconChevron, IconClock, IconCross, IconExpand, IconGear, IconHelp, IconHome, IconKeyboard, IconPulse, IconTrophy,
 } from "./icons";
 import { MusicMini, MusicPlayer } from "./MusicPlayer";
 import { Avatar, AvatarPicker } from "./Avatar";
@@ -70,10 +70,11 @@ interface HeaderProps {
   onToggleMode: () => void;
   onPickLang: () => void;
   onMenu: () => void;
+  onHelp?: () => void;
   challengeLabel: string | null;
 }
 
-export function Header({ state, saved, onToggleMode, onPickLang, onMenu, challengeLabel }: HeaderProps) {
+export function Header({ state, saved, onToggleMode, onPickLang, onMenu, onHelp, challengeLabel }: HeaderProps) {
   const lang = state.lang;
   const stage = lang ? getProfile(state, lang).stage : 0;
   const fullscreen = () => {
@@ -114,6 +115,11 @@ export function Header({ state, saved, onToggleMode, onPickLang, onMenu, challen
         {saved ? "Progreso guardado" : "Sin guardar"}
       </div>
       <MusicMini />
+      {onHelp && (
+        <button className="icon-btn" onClick={onHelp} title="Guía de esta pantalla" aria-label="Guía de esta pantalla">
+          <IconHelp />
+        </button>
+      )}
       <button className="icon-btn" onClick={fullscreen} title="Pantalla completa">
         <IconExpand />
       </button>
@@ -167,7 +173,7 @@ export function ZoneSubNav({ view, setView, hasLang = true }: { view: View; setV
   const grp = SUB_NAVS.find((s) => s.views.includes(view));
   if (!grp) return null;
   return (
-    <nav className="zone-subnav" aria-label="Subsecciones">
+    <nav className="zone-subnav" data-tour="subnav" aria-label="Subsecciones">
       {grp.tabs.map((t) => {
         const disabled = !hasLang && !!t.needsLang;
         return (

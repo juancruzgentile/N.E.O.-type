@@ -12,7 +12,7 @@ export function LibIndice({ topics, sel, searching, cerrados, onToggle, onHome, 
 }) {
   const actual = sel.kind === "topic" ? topics.find((t) => t.id === sel.id)?.group : undefined;
   return (
-    <nav className="lib-nav" aria-label="Temas de la biblioteca">
+    <nav className="lib-nav" data-tour="lib-nav" aria-label="Temas de la biblioteca">
       <button
         className={`lib-home-btn ${sel.kind === "home" && !searching ? "on" : ""}`}
         aria-current={sel.kind === "home" && !searching ? "page" : undefined}

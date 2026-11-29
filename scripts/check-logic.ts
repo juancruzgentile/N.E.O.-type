@@ -31,6 +31,7 @@ import { entryId, normalize, search } from "../src/library/search";
 import { planDeHoy } from "../src/engine/hoy";
 import { seccionDeRetoma, seccionValida } from "../src/library/lectura";
 import { consumeHashNav, consumeHashNavDetail, ensureHistoryIdx, restoreHistoryTo, writeHash } from "../src/route";
+import { tutorialSteps, zoneTourSteps } from "../src/components/Tutorial";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -962,6 +963,20 @@ for (const [lang, code] of [
   ok(
     Object.keys(recortado).length === 400 && !("2025-01-01" in recortado) && "2026-02-09" in recortado && !("2026-02-31" in recortado),
     "M3: trimHoy conserva los 400 días calendario reales más recientes",
+  );
+
+  // Etapa 3: tutorial ampliado a las 5 zonas y guías contextuales por pantalla
+  const pracTour = tutorialSteps("python", "guided");
+  const pracText = pracTour.map((s) => `${s.kicker} ${s.text}`).join(" ");
+  ok(
+    pracTour.length === 6 &&
+      ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso", "Ajustes"].every((z) => pracText.includes(z)),
+    "Etapa 3: tutorial de Práctica tiene 6 pasos y cubre las 5 zonas + subsecciones",
+  );
+  const nonPracticeViews = ["today", "library", "challenges", "interview", "routes", "languages", "stats", "achievements", "settings"] as const;
+  ok(
+    nonPracticeViews.every((v) => zoneTourSteps(v).length >= 1),
+    "Etapa 3: todas las vistas fuera de Práctica tienen pasos de guía contextual",
   );
 }
 

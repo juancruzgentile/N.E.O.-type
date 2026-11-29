@@ -42,7 +42,7 @@ export function TodayView({ state, update, onStartStep }: Props) {
             Cuatro pasos encadenados para avanzar sin perder tiempo decidiendo qué hacer: <b>Tipear → Repasar → Entender → Resolver</b>.
           </p>
         </div>
-        <div className="hoy-duracion" role="group" aria-label="Duración de la sesión">
+        <div className="hoy-duracion" data-tour="hoy-duracion" role="group" aria-label="Duración de la sesión">
           <span className="hoy-dur-label">Tiempo disponible</span>
           <div className="seg">
             {DURACIONES.map((d) => (
@@ -54,7 +54,7 @@ export function TodayView({ state, update, onStartStep }: Props) {
         </div>
       </div>
 
-      <div className="hoy-resumen">
+      <div className="hoy-resumen" data-tour="hoy-resumen">
         <div className="hoy-kpi">
           <span>Pasos listos</span>
           <strong>{plan.hechos} / {plan.total}</strong>
@@ -75,7 +75,7 @@ export function TodayView({ state, update, onStartStep }: Props) {
         </div>
       )}
 
-      <ol className="hoy-lista">
+      <ol className="hoy-lista" data-tour="hoy-lista">
         {plan.pasos.map((paso) => (
           <li key={paso.id} className={`hoy-card ${paso.hecho ? "hecho" : ""}`}>
             <div className="hoy-card-top">

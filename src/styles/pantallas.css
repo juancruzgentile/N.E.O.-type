@@ -82,6 +82,9 @@ html.calm .view h2, html.calm .neon-logo { animation: none !important; }
 .tour-brand { color: var(--cyan); text-shadow: 0 0 14px color-mix(in srgb, var(--cyan) 50%, transparent); }
 .tour-note { margin: 14px 0; padding: 12px 16px; border-left: 3px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 8%, transparent); color: var(--text2); font-size: 16px; line-height: 1.5; }
 .tour-note b { color: var(--yellow); }
+.tour-zones { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.tour-zones li { padding: 8px 11px; border: 1px solid var(--line2); background: var(--panel2); font-size: 13.5px; line-height: 1.4; color: var(--text2); }
+.tour-zones b { color: var(--cyan); }
 .tour-thanks { text-align: center; margin-top: 14px !important; }
 .tour-welcome.animated { animation: tourIn 0.35s ease-out; }
 

@@ -360,7 +360,7 @@ try {
     ok((await page.locator(".app[inert]").count()) === 1, "la app queda inerte detrás del diálogo");
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
-    ok((await page.locator(".tour-count").textContent()) === "1/5", "Enter abre el recorrido en el paso 1");
+    ok((await page.locator(".tour-count").textContent()) === "1/6", "Enter abre el recorrido en el paso 1");
     await page.keyboard.insertText("x");
     ok((await typedCount(page)) === 0, "durante el recorrido no se escribe en la lección");
     // el foco no sale del diálogo con Tab ni Shift+Tab
@@ -372,16 +372,16 @@ try {
     ok(inside, "Tab y Shift+Tab mantienen el foco dentro del recorrido");
     await page.getByRole("button", { name: "Siguiente (Enter)" }).focus();
     await page.keyboard.press("Enter");
-    ok((await page.locator(".tour-count").textContent()) === "2/5", "Enter sobre Siguiente avanza");
+    ok((await page.locator(".tour-count").textContent()) === "2/6", "Enter sobre Siguiente avanza");
     await page.getByRole("button", { name: "Atrás" }).focus();
     await page.keyboard.press("Enter");
-    ok((await page.locator(".tour-count").textContent()) === "1/5", "Enter sobre Atrás retrocede");
+    ok((await page.locator(".tour-count").textContent()) === "1/6", "Enter sobre Atrás retrocede");
     await page.getByRole("button", { name: "Atrás" }).focus();
     await page.keyboard.press("Space");
     ok((await page.locator(".tour-back").count()) === 1, "Espacio sobre Atrás vuelve a la bienvenida");
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
-    for (let i = 0; i < 5; i++) await page.keyboard.press("Enter");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Enter");
     await page.locator(".tour").waitFor({ state: "detached" });
     ok((await state(page)).settings.tutorialDone === true, "terminar el recorrido lo marca como visto");
     ok(await page.evaluate(() => document.activeElement !== document.body && !document.activeElement?.closest(".tour")),
@@ -415,7 +415,7 @@ try {
     await page.keyboard.press("Enter");
     await page.locator(".tour-spot").waitFor();
     const texts: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       texts.push((await page.locator(".tour-card").textContent()) ?? "");
       await page.keyboard.press("ArrowRight");
     }
@@ -1490,6 +1490,44 @@ try {
     );
 
     ok(errors.length === 0, `sección 20 (M5/M6/M9/L2) sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
+
+  // 21. Etapa 3: bienvenida resume las 5 zonas y botón "?" abre la guía contextual en cada pantalla
+  {
+    const { page, errors, ctx } = await open(browser, seedState({ lang: "python", settings: { tutorialDone: false } }));
+    await page.locator(".tour-zones").waitFor();
+    const welcomeText = (await page.locator(".tour-welcome").textContent()) ?? "";
+    ok(
+      ["Hoy", "Entrenar", "Aprender", "Resolver", "Progreso"].every((z) => welcomeText.includes(z)),
+      "Etapa 3: la bienvenida resume las 5 zonas de la app",
+    );
+    await page.keyboard.press("Escape");
+    await page.locator(".tour-back").waitFor({ state: "detached" });
+
+    for (const [navLabel, hashPart, expectedKicker] of [
+      ["Hoy", "#/hoy", /TIEMPO DISPONIBLE/],
+      ["Aprender", "#/biblioteca", /BÚSQUEDA GLOBAL/],
+      ["Resolver", "#/desafios", /ZONA RESOLVER/],
+      ["Ajustes", "#/ajustes", /AJUSTES Y COPIAS/],
+    ] as const) {
+      await page.locator(".nav").getByRole("button", { name: navLabel }).click();
+      await page.waitForFunction((part) => location.hash.startsWith(part), hashPart);
+      const helpBtn = page.getByRole("button", { name: "Guía de esta pantalla" });
+      await helpBtn.focus();
+      await helpBtn.click();
+      await page.locator(".tour-spot").waitFor();
+      const cardTxt = (await page.locator(".tour-card").textContent()) ?? "";
+      ok(expectedKicker.test(cardTxt), `Etapa 3: guía contextual '?' en ${navLabel} abre el foco correcto`);
+      await page.keyboard.press("Escape");
+      await page.locator(".tour").waitFor({ state: "detached" });
+      ok(
+        await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Guía de esta pantalla"),
+        `Etapa 3: cerrar la guía en ${navLabel} con Esc devuelve el foco al botón '?'`,
+      );
+    }
+
+    ok(errors.length === 0, `Etapa 3 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
 } finally {

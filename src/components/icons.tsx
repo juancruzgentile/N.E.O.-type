@@ -38,3 +38,9 @@ export const IconSearch = (p: { size?: number }) => <Svg {...p}><circle cx="10.5
 
 export const IconChat = (p: { size?: number }) => <Svg {...p}><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" /></Svg>;
 export const IconChalk = (p: { size?: number }) => <Svg {...p}><rect x="3" y="4" width="18" height="12" rx="1" /><path d="M7 8h7M7 11h4M7 20h10M9 16v4M15 16v4" /></Svg>;
+export const IconHelp = (p: { size?: number }) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.1-2.3 3.5M12 17.5v.01" />
+  </Svg>
+);

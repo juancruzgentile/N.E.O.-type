@@ -29,7 +29,7 @@ export function ChallengesView({ state, lang, onStart, onProject, onRecall, onSh
     <div className="frame view">
       <h2>Desafíos · {LANGS[lang].name}</h2>
       <div className="sub">Los desafíos usan todos los símbolos del lenguaje, sin importar tu nivel. También suman a tus estadísticas.</div>
-      <div className="cards">
+      <div className="cards" data-tour="challenges-modes">
         {items.map(({ c, title, desc }) => {
           const key = `${lang}:${c.kind === "sprint" ? `sprint${c.seconds}` : "perfect"}`;
           const rec = state.challenges[key];
@@ -51,7 +51,7 @@ export function ChallengesView({ state, lang, onStart, onProject, onRecall, onSh
         anterior, y el último junta varios lenguajes en una aplicación entera. Los errores no avanzan y el reloj solo
         corre mientras escribís.
       </div>
-      <div className="projects">
+      <div className="projects" data-tour="challenges-projects">
         {PROJECTS.map((p, i) => {
           const rec = state.projects[p.id];
           const open = projectUnlocked(state.projects, i);

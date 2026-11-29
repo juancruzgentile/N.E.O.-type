@@ -195,7 +195,7 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
         y queda en tu repaso: vuelve cada tanto en tus lecciones, más espaciado a medida que lo dominás.
       </div>
 
-      <div className="lib-search" role="search">
+      <div className="lib-search" data-tour="lib-search" role="search">
         <IconSearch size={22} />
         <input
           ref={inputRef}
@@ -243,7 +243,7 @@ export function LibraryView({ state, update, dest, onConsumeDest }: Props) {
           }}
         />
 
-        <div className="lib-content" ref={contentRef}>
+        <div className="lib-content" data-tour="lib-content" ref={contentRef}>
           {q && cargando ? estado : q ? (
             <>
               <div className="section">

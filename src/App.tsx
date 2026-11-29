@@ -18,7 +18,7 @@ import { AchBadge } from "./components/AchBadge";
 import { Footer, Header, MobileNav, Sidebar, ZoneSubNav } from "./components/Chrome";
 import { useMusicInit } from "./components/MusicPlayer";
 import { TodayView } from "./components/TodayView";
-import { Tutorial } from "./components/Tutorial";
+import { Tutorial, zoneTourSteps } from "./components/Tutorial";
 import { type Challenge, PracticeView } from "./components/PracticeView";
 import { AchievementsView } from "./components/AchievementsView";
 import { ChallengesView } from "./components/ChallengesView";
@@ -64,6 +64,7 @@ export default function App() {
   const [recallSel, setRecallSel] = useState<{ topic: string; level: number; n: number } | null>(null);
   const [shortcutSel, setShortcutSel] = useState<{ set: string; level: number; n: number } | null>(null);
   const [libDest, setLibDest] = useState<{ id: string; clase?: boolean; seccion?: number } | null>(null);
+  const [manualTour, setManualTour] = useState<{ view: View; welcome: boolean } | null>(null);
   const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; originIdx: number | null } | null>(null);
   /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
   const guard = (fn: () => void, originIdx: number | null = null) => {
@@ -173,6 +174,14 @@ export default function App() {
       ? activeChallenge.kind === "sprint" ? `Sprint ${activeChallenge.seconds}s` : "Precisión perfecta"
       : null;
 
+  useEffect(() => {
+    setManualTour(null);
+  }, [current, challengeLabel]);
+
+  const autoTour = current === "practice" && !!lang && !challenge && !state.settings.tutorialDone;
+  const showManualTour = !!manualTour && manualTour.view === current && !challengeLabel;
+  const manualSteps = showManualTour && current !== "practice" ? zoneTourSteps(current) : undefined;
+
   if (splash) {
     return (
       <>
@@ -220,6 +229,7 @@ export default function App() {
           }}
           onPickLang={() => goto("languages")}
           onMenu={() => setAskMenu(true)}
+          onHelp={!challengeLabel ? () => { if (!interviewBusy.current) setManualTour({ view: current, welcome: false }); } : undefined}
         />
         <MobileNav view={current} hasLang={!!lang} setView={goto} />
         <div className="body">
@@ -371,13 +381,19 @@ export default function App() {
         </div>
         <Footer />
       </div>
-      {current === "practice" && lang && !challenge && !state.settings.tutorialDone && (
+      {(autoTour || showManualTour) && (
         <Tutorial
+          key={`${current}-${autoTour ? "auto" : manualTour?.welcome ? "w" : "z"}`}
           name={state.settings.userName.trim()}
           lang={lang}
           mode={state.mode}
           animations={animations}
-          onClose={() => update((s) => ({ ...s, settings: { ...s.settings, tutorialDone: true } }))}
+          stepsOverride={manualSteps}
+          startAt={autoTour || manualTour?.welcome ? -1 : 0}
+          onClose={() => {
+            if (autoTour) update((s) => ({ ...s, settings: { ...s.settings, tutorialDone: true } }));
+            setManualTour(null);
+          }}
         />
       )}
       {askMenu && (

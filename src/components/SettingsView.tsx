@@ -149,7 +149,7 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
     <div className="frame view">
       <h2>Ajustes</h2>
       <div className="sub">Todo se guarda en este navegador. El progreso es independiente para cada lenguaje y cada teclado.</div>
-      <div className="settings">
+      <div className="settings" data-tour="settings-body">
         <div className="setting">
           <label>Tema</label>
           <div className="themes">
