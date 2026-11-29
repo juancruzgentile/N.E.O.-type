@@ -255,5 +255,9 @@ html.calm .view h2, html.calm .neon-logo { animation: none !important; }
 .hoy-card p { margin: 0; color: var(--text2); font-size: 14.5px; line-height: 1.5; flex: 1; }
 .hoy-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .hoy-card-actions .btn.on { border-color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); color: var(--green); }
+.hoy-share { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.hoy-copy-msg { font-family: var(--mono); font-size: 13px; color: var(--green); }
+.about-links a { color: var(--accent-text); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent-text) 45%, transparent); }
+.about-links a:hover, .about-links a:focus-visible { color: var(--cyan); border-bottom-color: var(--cyan); }
 @media (max-width: 640px) { .hoy-duracion { align-items: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .hoy-card { transition: none; } .hoy-card:hover { transform: none; } }

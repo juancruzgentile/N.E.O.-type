@@ -3,6 +3,7 @@ import type { AppState, ErrorMode, LayoutId, Settings, ThemeId } from "../types"
 import { LANGS } from "../data/curriculum";
 import { LAYOUTS, comboText, layoutFor } from "../data/layouts";
 import { DEFAULT_SETTINGS, type ImportResult, parseBackup, profileKey, today } from "../store";
+import { PORTFOLIO_URL, REPO_URL } from "../engine/resumen";
 import { AvatarPicker } from "./Avatar";
 import { KeyCalibration } from "./KeyCalibration";
 import { MAX_IMPORT_BYTES } from "../sanitize";
@@ -268,6 +269,12 @@ export function SettingsView({ state, update, exportJson, importJson, onTutorial
             N.E.O.-type v{__APP_VERSION__} · Licencia MIT. Usa React (MIT) y las fuentes JetBrains Mono, IBM Plex Sans y Chakra Petch
             (SIL Open Font License 1.1). Los nombres de los lenguajes son marcas de sus respectivos dueños y se usan solo
             para identificarlos; los emblemas son diseños propios. El detalle está en THIRD_PARTY_NOTICES.md.
+          </div>
+          <div className="help about-links">
+            Proyecto de{" "}
+            <a href={PORTFOLIO_URL} target="_blank" rel="noopener noreferrer">Juan Cruz Gentile</a>
+            {" · "}
+            <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Código en GitHub</a>
           </div>
         </div>
 

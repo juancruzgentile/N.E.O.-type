@@ -4,6 +4,7 @@ import type { AppState, LangId, View } from "../types";
 import { LANGS, isTrack, stageCount } from "../data/curriculum";
 import { progressToNext } from "../engine/stats";
 import { getProfile, today } from "../store";
+import { PORTFOLIO_URL } from "../engine/resumen";
 import {
   IconBook, IconChart, IconChevron, IconClock, IconCross, IconExpand, IconGear, IconHelp, IconHome, IconKeyboard, IconPulse, IconTrophy,
 } from "./icons";
@@ -294,6 +295,9 @@ export function Footer() {
     <footer className="footer">
       <span className="b">N.E.O.-TYPE</span>
       <span>// MEJOR ESCRITURA. MEJOR CÓDIGO.</span>
+      <a className="footer-link" href={PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" title="Portfolio de Juan Cruz Gentile">
+        Por Juan Cruz Gentile ↗
+      </a>
       <span className="grow" />
       <span className="steps">
         <IconPulse size={20} /> ENFOQUE • PRÁCTICA • PROGRESO • RESULTADOS

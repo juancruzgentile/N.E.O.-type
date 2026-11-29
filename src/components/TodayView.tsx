@@ -1,4 +1,7 @@
+import { useEffect, useRef, useState } from "react";
+import { LANGS } from "../data/curriculum";
 import { planDeHoy, type PasoHoy } from "../engine/hoy";
+import { copiarTexto, resumenHoy } from "../engine/resumen";
 import { streakDays, today, trimHoy } from "../store";
 import type { AppState, DuracionHoy } from "../types";
 
@@ -17,6 +20,25 @@ export function TodayView({ state, update, onStartStep }: Props) {
   const minsHoy = Math.floor((state.days[dia] ?? 0) / 60);
   const racha = streakDays(state.days);
   const nombre = state.settings.userName.trim();
+  const [copyMsg, setCopyMsg] = useState("");
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+
+  const onCopySummary = async () => {
+    const texto = resumenHoy({
+      dia,
+      hechos: plan.hechos,
+      total: plan.total,
+      minsHoy,
+      dailyGoalMin: state.settings.dailyGoalMin,
+      racha,
+      langName: state.lang ? LANGS[state.lang].name : null,
+    });
+    const ok = await copiarTexto(texto);
+    setCopyMsg(ok ? "✓ Resumen copiado" : "No se pudo copiar");
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyMsg(""), 3000);
+  };
 
   const setDuracion = (min: DuracionHoy) =>
     update((s) => {
@@ -67,6 +89,13 @@ export function TodayView({ state, update, onStartStep }: Props) {
           <span>Racha</span>
           <strong>{racha} {racha === 1 ? "día" : "días"}</strong>
         </div>
+      </div>
+
+      <div className="hoy-share">
+        <button type="button" className="btn small" onClick={() => void onCopySummary()} title="Copia tu avance de hoy en texto plano sin usar red">
+          Copiar resumen
+        </button>
+        {copyMsg && <span className="hoy-copy-msg" role="status" aria-live="polite">{copyMsg}</span>}
       </div>
 
       {plan.hechos === plan.total && (

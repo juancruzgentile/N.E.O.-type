@@ -1570,6 +1570,79 @@ try {
     ok(errors.length === 0, `Etapa 3 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
     await ctx.close();
   }
+
+  // 22. Etapa 4: puente discreto al portfolio y copiar resumen offline en Hoy y Práctica
+  {
+    const { page, errors, ctx } = await open(browser, seedState({
+      lang: "python",
+      settings: { userName: "SecretoPrivado", tutorialDone: true },
+      hoy: { "2026-11-29": { minutos: 20, hechos: ["calentamiento"] } },
+    }));
+
+    // Pie y Acerca de enlazan al portfolio con noopener noreferrer
+    const footerLink = page.locator(".footer a.footer-link");
+    ok(
+      (await footerLink.getAttribute("href")) === "https://jcg-torino.vercel.app" &&
+        (await footerLink.getAttribute("target")) === "_blank" &&
+        ((await footerLink.getAttribute("rel")) ?? "").includes("noopener") &&
+        ((await footerLink.getAttribute("rel")) ?? "").includes("noreferrer"),
+      "Etapa 4: el enlace al portfolio en Footer abre en pestaña nueva con noopener noreferrer",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    const aboutPortfolio = page.locator(".about-links a").first();
+    const aboutRepo = page.locator(".about-links a").nth(1);
+    ok(
+      (await aboutPortfolio.getAttribute("href")) === "https://jcg-torino.vercel.app" &&
+        (await aboutRepo.getAttribute("href")) === "https://github.com/juancruzgentile/N.E.O.-type" &&
+        ((await aboutPortfolio.getAttribute("rel")) ?? "").includes("noreferrer") &&
+        ((await aboutRepo.getAttribute("rel")) ?? "").includes("noreferrer"),
+      "Etapa 4: Acerca de enlaza portfolio y repositorio con rel seguro",
+    );
+
+    // Captura de portapapeles sin usar red
+    await page.evaluate(() => {
+      (window as unknown as { __copiedTexts: string[] }).__copiedTexts = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            (window as unknown as { __copiedTexts: string[] }).__copiedTexts.push(text);
+          },
+        },
+      });
+    });
+
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.locator(".hoy-share").getByRole("button", { name: "Copiar resumen" }).click();
+    await page.locator(".hoy-share [role='status']").waitFor();
+    const copiedHoy = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts.at(-1) ?? "");
+    ok(
+      copiedHoy.includes("N.E.O.-type") &&
+        copiedHoy.includes("Bloques listos:") &&
+        copiedHoy.includes("https://jcg-torino.vercel.app") &&
+        !copiedHoy.includes("SecretoPrivado"),
+      "Etapa 4: Copiar resumen en Hoy genera texto con avance y enlace al portfolio sin PII",
+    );
+
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".code-box").waitFor();
+    await focusPractice(page);
+    await typeLesson(page, await lessonText(page));
+    await page.locator(".panel-foot").getByRole("button", { name: "Copiar resumen" }).waitFor();
+    await page.locator(".panel-foot").getByRole("button", { name: "Copiar resumen" }).click();
+    await page.locator(".panel-foot .hoy-copy-msg").waitFor();
+    const copiedPractice = await page.evaluate(() => (window as unknown as { __copiedTexts: string[] }).__copiedTexts.at(-1) ?? "");
+    ok(
+      copiedPractice.includes("WPM") &&
+        copiedPractice.includes("%") &&
+        copiedPractice.includes("https://jcg-torino.vercel.app") &&
+        !copiedPractice.includes("SecretoPrivado"),
+      "Etapa 4: Copiar resumen tras completar lección incluye métricas y enlace al portfolio sin PII",
+    );
+
+    ok(errors.length === 0, `Etapa 4 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.close();

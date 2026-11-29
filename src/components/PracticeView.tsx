@@ -7,6 +7,7 @@ import { KeyLearner, LAYOUTS, comboMap, comboText, keyLabel, layoutFor, readKey 
 import { dropSymbol, keyHit, spark, wave } from "../fx/fx";
 import { makeRng } from "../gen/base";
 import { TypingSession } from "../engine/session";
+import { copiarTexto, resumenPractica } from "../engine/resumen";
 import {
   addTotals, applySamples, applyStep, buildLesson, canUnlock, lessonScore, nextStage, pickFocus, playableChars, stageInfos,
 } from "../engine/stats";
@@ -106,6 +107,9 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
   const [lesson, setLesson] = useState<Lesson>(() => make(profile));
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const [loadingReview, setLoadingReview] = useState(false);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
   const session = useRef(new TypingSession(lesson.text));
   const [version, setVersion] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -508,6 +512,13 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
     for (const ch of data) handleChar(ch);
   };
 
+  const copySummary = useCallback(async (texto: string) => {
+    const ok = await copiarTexto(texto);
+    setCopyNote(ok ? "✓ Resumen copiado" : "No se pudo copiar");
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyNote(null), 3000);
+  }, []);
+
   const s = session.current;
   const next = s.done ? null : s.text[s.pos];
   const infos = useMemo(
@@ -595,6 +606,25 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
           <span>
             {langInfo.name} · teclado {layout.short}
           </span>
+          {copyNote && <span className="hoy-copy-msg" role="status" aria-live="polite">{copyNote}</span>}
+          {!challenge && lastRes && (
+            <button
+              className="btn small"
+              onClick={() =>
+                void copySummary(resumenPractica({
+                  langName: langInfo.name,
+                  layoutShort: layout.short,
+                  wpm: lastRes.wpm,
+                  acc: lastRes.acc,
+                  score: lastRes.score,
+                  streak,
+                }))
+              }
+              title="Copia el resumen de tu última lección"
+            >
+              Copiar resumen
+            </button>
+          )}
           <button className="btn small" onClick={restart} title="Reiniciar (Esc)"><IconRefresh size={16} /> Reiniciar</button>
           {!challenge && <button className="btn small" onClick={skip} title="Otra lección"><IconSkip size={16} /> Otra</button>}
           {challenge && <button className="btn small" onClick={onExitChallenge}>Salir del desafío</button>}
@@ -645,8 +675,25 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
             <div className="big" style={{ letterSpacing: 2 }}>{Math.round(finished.wpm)} WPM</div>
             <p>{finished.title} · precisión {(finished.acc * 100).toFixed(1)}%</p>
             {finished.best && !finished.record && <p>Tu récord: {Math.round(finished.best.wpm)} WPM</p>}
+            {copyNote && <p className="hoy-copy-msg" role="status" aria-live="polite">{copyNote}</p>}
             <div className="actions">
               <button className="btn primary" onClick={repeatChallenge}>Repetir</button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void copySummary(resumenPractica({
+                    langName: langInfo.name,
+                    layoutShort: layout.short,
+                    wpm: finished.wpm,
+                    acc: finished.acc,
+                    challengeTitle: finished.title,
+                    record: finished.record,
+                  }))
+                }
+              >
+                Copiar resumen
+              </button>
               <button className="btn" onClick={onExitChallenge}>Volver a desafíos</button>
             </div>
           </div>

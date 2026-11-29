@@ -32,6 +32,7 @@ import { planDeHoy } from "../src/engine/hoy";
 import { seccionDeRetoma, seccionValida } from "../src/library/lectura";
 import { consumeHashNav, consumeHashNavDetail, ensureHistoryIdx, restoreHistoryTo, writeHash } from "../src/route";
 import { tutorialSteps, zoneTourSteps } from "../src/components/Tutorial";
+import { PORTFOLIO_URL, REPO_URL, resumenHoy, resumenPractica } from "../src/engine/resumen";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -977,6 +978,18 @@ for (const [lang, code] of [
   ok(
     nonPracticeViews.every((v) => zoneTourSteps(v).length >= 1),
     "Etapa 3: todas las vistas fuera de Práctica tienen pasos de guía contextual",
+  );
+
+  // Etapa 4: resúmenes offline de práctica/Hoy y URLs del puente al portfolio
+  const rp = resumenPractica({ langName: "Python", layoutShort: "IT", wpm: 62.4, acc: 0.975, score: 180, streak: 3 });
+  const rc = resumenPractica({ langName: "Python", layoutShort: "IT", wpm: 74, acc: 1, challengeTitle: "Precisión perfecta", record: true });
+  const rh = resumenHoy({ dia: "2026-11-29", hechos: 2, total: 4, minsHoy: 12, dailyGoalMin: 20, racha: 5, langName: "Python" });
+  ok(
+    rp.includes("62 WPM") && rp.includes("97.5%") && rp.includes("racha 3 días") && rp.includes(PORTFOLIO_URL) &&
+      rc.includes("Precisión perfecta") && rc.includes("¡Nuevo récord!") &&
+      rh.includes("Bloques listos: 2/4") && rh.includes("12/20 min") && rh.includes(PORTFOLIO_URL) &&
+      REPO_URL.startsWith("https://github.com/"),
+    "Etapa 4: resumenPractica y resumenHoy formatean métricas offline con enlace al portfolio sin PII",
   );
 }
 
