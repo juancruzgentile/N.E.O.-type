@@ -139,7 +139,8 @@ export default function App() {
     setView("practice");
   };
 
-  const goto = (v: View, originIdx: number | null = null) =>
+  const goto = (v: View, originIdx: number | null = null) => {
+    if (originIdx === null && v === current && !challenge && !projectId && !recallSel && !shortcutSel) return;
     guard(() => {
       setProjectId(null);
       setRecallSel(null);
@@ -148,6 +149,7 @@ export default function App() {
       if (v !== "practice") setChallenge(null);
       setView(v);
     }, originIdx);
+  };
 
   // la pantalla queda en la URL (la Biblioteca le agrega su tema); Atrás o un hash nuevo vuelven a pasar por goto
   useEffect(() => {
@@ -158,10 +160,13 @@ export default function App() {
   }, [current, view]);
   useEffect(() => {
     const onHash = () => {
-      const { prevIdx } = consumeHashNavDetail();
+      const { prevIdx, curIdx } = consumeHashNavDetail();
       const v = readHash().view;
-      if (v && v !== current) goto(v, prevIdx);
-      else if (v === current && pendingLeave) setPendingLeave(null);
+      if (pendingLeave && pendingLeave.originIdx !== null && curIdx === pendingLeave.originIdx && v === current) {
+        setPendingLeave(null);
+      } else if (v && (v !== current || (pendingLeave && pendingLeave.originIdx !== null && curIdx !== pendingLeave.originIdx))) {
+        goto(v, prevIdx);
+      }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);

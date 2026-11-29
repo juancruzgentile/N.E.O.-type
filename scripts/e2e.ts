@@ -1425,6 +1425,29 @@ try {
     await page.getByRole("button", { name: "Sí, salir" }).click();
     await page.locator(".challenge").first().waitFor();
 
+    // M6: doble Atrás con historial Práctica -> Desafíos -> Práctica mantiene la confirmación al caer en la primera entrada
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
+    await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
+    await page.locator(".code-panel").waitFor();
+    await focusPractice(page);
+    const chFirst2 = (await lessonText(page)).trimStart()[0];
+    await page.keyboard.insertText(chFirst2 === "x" ? "y" : "x");
+    await page.getByText("Fallos: 1").waitFor();
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await page.waitForTimeout(100);
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: segundo Atrás al mismo hash (#/practica) mantiene abierta la confirmación");
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras doble Atrás al mismo hash restaura la entrada exacta del desafío");
+    await page.getByRole("button", { name: "Salir del desafío" }).click();
+    await page.getByRole("button", { name: "Sí, salir" }).click();
+    await page.locator(".challenge").first().waitFor();
+
     // M5: ultima=200 consistente entre Hoy, Portada, Clase, /clase/1 explícito y URL normalizada
     await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
     await page.locator(".hoy-card").nth(2).waitFor();
@@ -1557,6 +1580,19 @@ try {
     await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
     await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
     ok(true, "Etapa 3: '?' se oculta mientras hay una lección en curso");
+    await page.locator(".zone-subnav").getByRole("button", { name: "Práctica" }).click();
+    await page.locator(".nav").getByRole("button", { name: "Entrenar" }).click();
+    await page.waitForTimeout(100);
+    ok(
+      (await page.getByText("¿Salir de la lección?").count()) === 0 &&
+        (await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0,
+      "Etapa 3: pulsar la vista activa durante una lección no abre confirmación ni muestra '?'",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
+    await page.getByText("¿Salir de la lección?").waitFor();
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    ok((await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0, "Etapa 3: cancelar salida a Ajustes mantiene la sesión activa sin '?'");
+    await focusPractice(page);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor();
     ok(true, "Etapa 3: '?' reaparece al reiniciar la lección");
@@ -1565,6 +1601,16 @@ try {
     await page.getByRole("button", { name: "Empezar la entrevista" }).click();
     await page.locator(".iv-live").waitFor();
     await page.getByRole("button", { name: "Guía de esta pantalla" }).waitFor({ state: "detached" });
+    await page.locator(".zone-subnav").getByRole("button", { name: "Entrevistas" }).click();
+    await page.waitForTimeout(100);
+    ok(
+      (await page.getByText("¿Salir de la entrevista?").count()) === 0 &&
+        (await page.getByRole("button", { name: "Guía de esta pantalla" }).count()) === 0,
+      "Etapa 3: pulsar Entrevistas en entrevista activa no desactiva la confirmación ni muestra '?'",
+    );
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
+    await page.getByText("¿Salir de la entrevista?").waitFor();
+    await page.getByRole("button", { name: "Seguir con la entrevista" }).click();
     ok(true, "Etapa 3: '?' se oculta también durante una entrevista simulada");
 
     ok(errors.length === 0, `Etapa 3 sin errores de consola${errors.length ? ": " + errors[0] : ""}`);
