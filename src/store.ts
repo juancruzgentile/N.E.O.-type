@@ -227,14 +227,18 @@ export function useAppState() {
   });
   const [saved, setSaved] = useState(true);
 
-  // otra ventana guardó: se suman sus cambios sin pisar los de esta
+  // otra ventana guardó: se suman sus cambios sin pisar los de esta (ignorando avisos viejos si localStorage ya cambió)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== KEY || e.newValue === null || e.newValue === known.current) return;
-      const theirs = fromStorage(e.newValue);
+      if (e.key !== KEY || e.newValue === null) return;
+      const currentRaw = readRaw();
+      if (currentRaw !== null && e.newValue !== currentRaw) return;
+      const incoming = currentRaw ?? e.newValue;
+      if (incoming === known.current) return;
+      const theirs = fromStorage(incoming);
       if (!theirs) return;
       const b = base.current ?? theirs;
-      known.current = e.newValue;
+      known.current = incoming;
       base.current = theirs;
       setState((ours) => mergeStates(b, ours, theirs));
     };

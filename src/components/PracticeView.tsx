@@ -190,11 +190,17 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
     };
   }, [startReview, challenge, lang, loadLesson, onConsumeStartReview]);
 
-  // avisa a App si hay una lección o desafío con pulsaciones sin terminar (M6)
-  const isBusy = !finished && (challenge?.kind === "sprint" ? sprintRunning : session.current.keystrokes > 0 && !session.current.done);
+  // avisa a App si hay una lección o desafío con pulsaciones sin terminar o fallos acumulados en Precisión perfecta (M6)
+  const isBusy =
+    !finished &&
+    (challenge?.kind === "sprint"
+      ? sprintRunning
+      : challenge?.kind === "perfect"
+        ? perfectFails > 0 || (session.current.keystrokes > 0 && !session.current.done)
+        : session.current.keystrokes > 0 && !session.current.done);
   useEffect(() => {
     onBusy?.(isBusy);
-  }, [isBusy, version, onBusy]);
+  }, [isBusy, version, perfectFails, onBusy]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const focusInput = useCallback(() => taRef.current?.focus(), []);
@@ -398,9 +404,10 @@ export function PracticeView({ state, update, lang, challenge, onExitChallenge, 
 
   const restart = useCallback(() => {
     session.current = new TypingSession(lesson.text);
+    if (challenge?.kind === "perfect") setPerfectFails(0);
     setVersion((v) => v + 1);
     focusInput();
-  }, [focusInput, lesson.text]);
+  }, [challenge, focusInput, lesson.text]);
 
   const skip = useCallback(() => {
     loadLesson(nextLesson(profileRef.current));

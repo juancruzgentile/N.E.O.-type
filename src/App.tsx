@@ -29,7 +29,7 @@ import { StatsView } from "./components/StatsView";
 import { LibraryView } from "./components/LibraryView";
 import { InterviewView } from "./components/InterviewView";
 import { frameworksToGrant } from "./library/unlock";
-import { type HashNavDir, consumeHashNav, ensureHistoryIdx, readHash, viewHash, writeHash } from "./route";
+import { consumeHashNavDetail, ensureHistoryIdx, readHash, restoreHistoryTo, viewHash, writeHash } from "./route";
 import { Movimiento } from "./anim/Animacion";
 
 export default function App() {
@@ -64,11 +64,14 @@ export default function App() {
   const [recallSel, setRecallSel] = useState<{ topic: string; level: number; n: number } | null>(null);
   const [shortcutSel, setShortcutSel] = useState<{ set: string; level: number; n: number } | null>(null);
   const [libDest, setLibDest] = useState<{ id: string; clase?: boolean; seccion?: number } | null>(null);
-  const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; navDir: "ui" | HashNavDir } | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ fn: () => void; originIdx: number | null } | null>(null);
   /** Corre `fn` enseguida, o después de confirmar si hay una sesión con avance a medias. */
-  const guard = (fn: () => void, navDir: "ui" | HashNavDir = "ui") => {
-    if (projectBusy.current || interviewBusy.current || practiceBusy.current) setPendingLeave({ fn, navDir });
-    else fn();
+  const guard = (fn: () => void, originIdx: number | null = null) => {
+    if (projectBusy.current || interviewBusy.current || practiceBusy.current) {
+      setPendingLeave((prev) => ({ fn, originIdx: prev ? prev.originIdx : originIdx }));
+    } else {
+      fn();
+    }
   };
   useEffect(() => {
     ensureHistoryIdx();
@@ -128,7 +131,7 @@ export default function App() {
     setView("practice");
   };
 
-  const goto = (v: View, navDir: "ui" | HashNavDir = "ui") =>
+  const goto = (v: View, originIdx: number | null = null) =>
     guard(() => {
       setProjectId(null);
       setRecallSel(null);
@@ -136,7 +139,7 @@ export default function App() {
       setLibDest(null);
       if (v !== "practice") setChallenge(null);
       setView(v);
-    }, navDir);
+    }, originIdx);
 
   // la pantalla queda en la URL (la Biblioteca le agrega su tema); Atrás o un hash nuevo vuelven a pasar por goto
   useEffect(() => {
@@ -147,9 +150,9 @@ export default function App() {
   }, [current, view]);
   useEffect(() => {
     const onHash = () => {
-      const dir = consumeHashNav();
+      const { prevIdx } = consumeHashNavDetail();
       const v = readHash().view;
-      if (v && v !== current) goto(v, dir);
+      if (v && v !== current) goto(v, prevIdx);
       else if (v === current && pendingLeave) setPendingLeave(null);
     };
     window.addEventListener("hashchange", onHash);
@@ -448,11 +451,9 @@ export default function App() {
             fn();
           }}
           onCancel={() => {
-            const { navDir } = pendingLeave;
+            const { originIdx } = pendingLeave;
             setPendingLeave(null);
-            if (navDir === "back") history.forward();
-            else if (navDir === "forward" || navDir === "manual") history.back();
-            else if (navDir === "same") writeHash(viewHash(current), true);
+            if (originIdx !== null) restoreHistoryTo(originIdx, viewHash(current));
           }}
         />
       )}

@@ -232,6 +232,25 @@ ok(st.w.every((x) => x >= 0 && x <= 1000) && st.a.every((x) => x >= 0 && x <= 1)
     "M3: valores nulos o inválidos en fechas recientes no desplazan registros válidos de hoy",
   );
 
+  // M3: total no finito (1e309 -> Infinity) tampoco debe desplazar entrevistas válidas
+  const muchasIv = Object.fromEntries(
+    Array.from({ length: 64 }, (_, i) => [
+      `i${1762300000000 + i}`,
+      { ts: 1762300000000 + i, puesto: "general", lang: "python", nivel: "junior", minutos: 15, ms: 5000, ok: 5, total: 8, areas: {} },
+    ]),
+  );
+  const stIv = clean({
+    version: 1,
+    interviews: {
+      ...muchasIv,
+      i1999999999999: { ts: 1999999999999, puesto: "general", lang: "python", nivel: "junior", minutos: 15, ms: 5000, ok: 1, total: Infinity, areas: {} },
+    },
+  });
+  ok(
+    Object.keys(stIv.interviews).length === 60 && !("i1999999999999" in stIv.interviews) && "i1762300000004" in stIv.interviews,
+    "M3: interviews con total no finito (Infinity) no desplazan entrevistas válidas",
+  );
+
   const fakePasos = JSON.stringify(Array.from({ length: 12 }, (_, i) => `falso-${i}`).concat(["calentamiento", "memoria"]));
   const st = clean(JSON.parse(`{
     "version": 1,

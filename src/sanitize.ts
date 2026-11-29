@@ -267,7 +267,7 @@ export function sanitizeState(raw: unknown, defaults: AppState, stagesOf: (l: La
       .filter((k) => {
         if (!/^i\d{10,14}$/.test(k)) return false;
         const v = rawIv[k];
-        return isObj(v) && typeof v.total === "number" && v.total >= 1;
+        return isObj(v) && typeof v.total === "number" && Number.isFinite(v.total) && v.total >= 1;
       })
       .sort()
       .slice(-60);

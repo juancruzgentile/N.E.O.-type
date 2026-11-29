@@ -14,7 +14,6 @@ export function readHash(): { view: View | null; rest: string[] } {
   return { view: (Object.keys(SLUG) as View[]).find((v) => SLUG[v] === slug) ?? null, rest };
 }
 
-let seq = 0;
 let lastKnownIdx = 0;
 
 export function currentHistoryIdx(): number | null {
@@ -32,7 +31,6 @@ export function ensureHistoryIdx(): number {
     return lastKnownIdx;
   }
   lastKnownIdx = cur;
-  seq = Math.max(seq, cur);
   return cur;
 }
 
@@ -48,29 +46,50 @@ export function writeHash(h: string, replace = false) {
     const idx = currentHistoryIdx() ?? lastKnownIdx;
     history.replaceState({ ...curState, neoIdx: idx }, "", h);
     lastKnownIdx = idx;
-    seq = Math.max(seq, idx);
   } else {
-    seq = Math.max(seq, lastKnownIdx, currentHistoryIdx() ?? 0) + 1;
-    history.pushState({ ...curState, neoIdx: seq }, "", h);
-    lastKnownIdx = seq;
+    const nextIdx = (currentHistoryIdx() ?? lastKnownIdx) + 1;
+    history.pushState({ ...curState, neoIdx: nextIdx }, "", h);
+    lastKnownIdx = nextIdx;
   }
 }
 
 export type HashNavDir = "back" | "forward" | "manual" | "same";
 
-/** Clasifica un hashchange comparando índices del historial o etiquetando una edición manual del hash. */
-export function consumeHashNav(): HashNavDir {
-  if (typeof history === "undefined") return "same";
+/** Clasifica un hashchange devolviendo dirección, índice previo e índice actual en la pila del historial. */
+export function consumeHashNavDetail(): { dir: HashNavDir; prevIdx: number; curIdx: number } {
+  if (typeof history === "undefined") return { dir: "same", prevIdx: 0, curIdx: 0 };
+  const prevIdx = lastKnownIdx;
   const raw = currentHistoryIdx();
   if (raw === null) {
     const curState = (history.state && typeof history.state === "object" ? history.state : {}) as Record<string, unknown>;
-    seq = Math.max(seq, lastKnownIdx) + 1;
-    history.replaceState({ ...curState, neoIdx: seq }, "", location.hash);
-    lastKnownIdx = seq;
-    return "manual";
+    const curIdx = prevIdx + 1;
+    history.replaceState({ ...curState, neoIdx: curIdx }, "", location.hash);
+    lastKnownIdx = curIdx;
+    return { dir: "manual", prevIdx, curIdx };
   }
-  const prev = lastKnownIdx;
   lastKnownIdx = raw;
-  seq = Math.max(seq, raw);
-  return raw < prev ? "back" : raw > prev ? "forward" : "same";
+  const dir: HashNavDir = raw < prevIdx ? "back" : raw > prevIdx ? "forward" : "same";
+  return { dir, prevIdx, curIdx: raw };
+}
+
+/** Clasifica un hashchange comparando índices del historial o etiquetando una edición manual del hash. */
+export const consumeHashNav = (): HashNavDir => consumeHashNavDetail().dir;
+
+/** Vuelve a la posición exacta `targetIdx` de la pila tras cancelar una navegación (incluso tras varios pasos). */
+export function restoreHistoryTo(targetIdx: number, fallbackHash: string) {
+  if (typeof history === "undefined") return;
+  const cur = currentHistoryIdx() ?? lastKnownIdx;
+  const delta = targetIdx - cur;
+  if (delta !== 0) {
+    if (typeof history.go === "function") {
+      history.go(delta);
+    } else {
+      for (let step = 0; step < Math.abs(delta); step++) {
+        if (delta > 0) history.forward();
+        else history.back();
+      }
+    }
+  } else if (location.hash !== fallbackHash) {
+    writeHash(fallbackHash, true);
+  }
 }

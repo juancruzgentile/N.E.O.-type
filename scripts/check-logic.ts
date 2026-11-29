@@ -30,7 +30,7 @@ import { FRAMEWORKS } from "../src/library/frameworks";
 import { entryId, normalize, search } from "../src/library/search";
 import { planDeHoy } from "../src/engine/hoy";
 import { seccionDeRetoma, seccionValida } from "../src/library/lectura";
-import { consumeHashNav, ensureHistoryIdx, writeHash } from "../src/route";
+import { consumeHashNav, consumeHashNavDetail, ensureHistoryIdx, restoreHistoryTo, writeHash } from "../src/route";
 import { PROJECTS, projectUnlocked, requiredNum } from "../src/projects/projects";
 import { INTERVALS, addDays, daysBetween, dueCount, findEntry, grade, pickDue, practiceFor, practiceText, reviewLesson, whenText } from "../src/review/review";
 
@@ -897,6 +897,9 @@ for (const [lang, code] of [
         entries.push({ state: st, hash: url ?? entries[ptr].hash });
         ptr = entries.length - 1;
       },
+      go(delta: number) {
+        ptr = Math.max(0, Math.min(entries.length - 1, ptr + delta));
+      },
     };
     try {
       ensureHistoryIdx();
@@ -904,16 +907,30 @@ for (const [lang, code] of [
       writeHash("#/biblioteca/git", true);
       writeHash("#/practica");
       ptr--; // Atrás desde práctica hacia biblioteca/git
+      const d1 = consumeHashNavDetail();
+      ptr--; // Segundo Atrás antes de responder al diálogo
+      const d2 = consumeHashNavDetail();
+      restoreHistoryTo(d1.prevIdx, "#/practica");
+      const restoredPtr = ptr;
+      const dBackRestored = consumeHashNavDetail();
+      ptr--; // Atrás normal
       const dirBack = consumeHashNav();
-      ptr++; // Adelante desde biblioteca/git hacia práctica
+      ptr++; // Adelante
       const dirFwd = consumeHashNav();
       entries.push({ state: null, hash: "#/logros" });
       ptr = entries.length - 1;
       const dirManual = consumeHashNav();
       const stamped = (entries[ptr].state as { neoIdx?: unknown } | null)?.neoIdx;
       ok(
-        dirBack === "back" && dirFwd === "forward" && dirManual === "manual" && typeof stamped === "number",
-        "M6: consumeHashNav distingue Atrás, Adelante y edición manual del hash aun tras replaceState en Biblioteca",
+        d1.dir === "back" &&
+          d2.dir === "back" &&
+          restoredPtr === 2 &&
+          dBackRestored.curIdx === 2 &&
+          dirBack === "back" &&
+          dirFwd === "forward" &&
+          dirManual === "manual" &&
+          typeof stamped === "number",
+        "M6: consumeHashNavDetail y restoreHistoryTo restauran la entrada exacta tras múltiples Atrás y edición manual",
       );
     } finally {
       (globalThis as Record<string, unknown>).history = prevHist;

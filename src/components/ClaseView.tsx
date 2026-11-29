@@ -78,8 +78,9 @@ export function ClaseView({ clase, hl, color, base, irA, lectura, onLectura, rel
   };
   const leidas = (lectura?.leidas ?? []).filter((x) => x >= 1 && x <= n);
     useEffect(() => {
-      const dest = seccionValida(irA, n) ?? seccionDeRetoma(lectura, n);
-      if (dest > 1) {
+      const explicit = seccionValida(irA, n);
+      const dest = explicit ?? seccionDeRetoma(lectura, n);
+      if (dest > 1 || explicit === 1) {
         ir(dest - 1, false);
       } else {
         setActual(0);

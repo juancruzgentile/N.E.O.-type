@@ -1388,25 +1388,36 @@ try {
       lectura: { python: { leidas: [1], ultima: 200 } },
     }));
 
-    // M6: Salir del desafío y edición manual del hash con pulsaciones activas
+    // M6: Salir del desafío, error en Precisión perfecta (keystrokes=0 pero Fallos>0),
+    // edición manual del hash y doble Atrás con desafío activo
+    await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
     await page.locator(".nav").getByRole("button", { name: "Resolver" }).click();
     await page.locator(".challenge", { hasText: "Precisión perfecta" }).getByRole("button", { name: "Empezar" }).click();
     await page.locator(".code-panel").waitFor();
     await focusPractice(page);
-    await page.keyboard.insertText((await lessonText(page)).trimStart()[0]);
+    const chFirst = (await lessonText(page)).trimStart()[0];
+    await page.keyboard.insertText(chFirst === "x" ? "y" : "x"); // fuerza Fallos: 1 con sesión reiniciada a 0 pulsaciones
+    await page.getByText("Fallos: 1").waitFor();
     await page.getByRole("button", { name: "Salir del desafío" }).click();
-    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: Salir del desafío con pulsaciones pide confirmación");
+    ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: Salir del desafío tras fallo en Precisión perfecta pide confirmación");
     await page.getByRole("button", { name: "Seguir practicando" }).click();
     await page.evaluate(() => { location.hash = "#/ajustes"; });
     ok(await page.getByText("¿Salir del desafío?").isVisible(), "M6: editar el hash a mano con desafío activo pide confirmación");
     await page.getByRole("button", { name: "Seguir practicando" }).click();
     await page.waitForTimeout(100);
     ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar edición manual del hash devuelve al desafío");
+    await page.goBack();
+    await page.getByText("¿Salir del desafío?").waitFor();
+    await page.goBack();
+    await page.waitForTimeout(100);
+    await page.getByRole("button", { name: "Seguir practicando" }).click();
+    await page.waitForTimeout(100);
+    ok(page.url().endsWith("#/practica") && (await page.getByRole("button", { name: "Salir del desafío" }).isVisible()), "M6: cancelar tras dos Atrás restaura la entrada exacta del desafío");
     await page.getByRole("button", { name: "Salir del desafío" }).click();
     await page.getByRole("button", { name: "Sí, salir" }).click();
     await page.locator(".challenge").first().waitFor();
 
-    // M5: ultima=200 consistente entre Hoy, Portada, Clase y URL normalizada
+    // M5: ultima=200 consistente entre Hoy, Portada, Clase, /clase/1 explícito y URL normalizada
     await page.locator(".nav").getByRole("button", { name: "Hoy" }).click();
     await page.locator(".hoy-card").nth(2).waitFor();
     const hoyDetalle = (await page.locator(".hoy-card").nth(2).textContent()) ?? "";
@@ -1418,11 +1429,14 @@ try {
     await page.locator(".clase").waitFor();
     await page.waitForFunction(() => location.hash.endsWith("/clase/2"));
     ok(page.url().endsWith("#/biblioteca/python/clase/2"), "M5: abrir desde Portada lleva directo a sección 2");
+    await page.evaluate(() => { location.hash = "#/biblioteca/python/clase/1"; });
+    await page.waitForFunction(() => (document.querySelector("#clase-1")?.getBoundingClientRect().top ?? 999) < 120);
+    ok(page.url().endsWith("#/biblioteca/python/clase/1"), "M5: el enlace explícito /clase/1 desplaza a #clase-1 y actualiza la URL");
     await page.evaluate(() => { location.hash = "#/biblioteca/python/clase/200"; });
     await page.waitForTimeout(100);
     ok(!page.url().endsWith("/clase/200"), "M5: hash manual con sección /clase/200 fuera de rango se normaliza");
 
-    // L2: retorno estricto de foco en Perfil y Enter/Espacio en botones de Calibración
+    // L2: retorno estricto de foco en Perfil y Enter/Espacio + limpieza de tecla muerta en Calibración
     await page.locator(".avatar-btn").focus();
     await page.locator(".avatar-btn").click();
     await page.getByRole("dialog", { name: "Editar perfil" }).waitFor();
@@ -1433,13 +1447,26 @@ try {
     await page.locator(".nav").getByRole("button", { name: "Ajustes" }).click();
     await page.getByRole("button", { name: "Calibrar teclado" }).click();
     await page.getByRole("dialog", { name: "Calibrar teclado" }).waitFor();
+    await page.evaluate(() => document.querySelector(".calib")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Dead", code: "Quote", bubbles: true, cancelable: true })));
+    await page.getByText("tecla muerta").waitFor();
     await page.getByRole("button", { name: "No lo tengo" }).focus();
     await page.keyboard.press("Enter");
     ok(/2 de \d+/.test((await page.locator(".calib").textContent()) ?? ""), "L2: Enter sobre 'No lo tengo' en Calibración activa el botón");
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Space");
+    ok(/2 de \d+/.test((await page.locator(".calib").textContent()) ?? ""), "L2: omitir limpia la tecla muerta pendiente y no salta el símbolo siguiente con Espacio");
     await page.getByRole("button", { name: "Terminar" }).focus();
     await page.keyboard.press("Space");
     await page.getByRole("dialog", { name: "Calibrar teclado" }).waitFor({ state: "detached" });
     ok(true, "L2: Espacio sobre 'Terminar' en Calibración cierra el modal");
+
+    // M9: un evento storage atrasado con un estado viejo no pisa el almacenamiento actual
+    await page.evaluate(() => {
+      const viejo = JSON.stringify({ version: 1, lang: "rust", mode: "guided", settings: { userName: "ViejaTab", tutorialDone: true, showSplash: false } });
+      window.dispatchEvent(new StorageEvent("storage", { key: "neontype:v1", newValue: viejo }));
+    });
+    await page.waitForTimeout(80);
+    ok((await page.locator(".uname").textContent()) === "Juan", "M9: un evento storage atrasado no desincroniza el estado vigente en localStorage");
 
     // M9: si localStorage falla al guardar el import, conserva el estado anterior y avisa error
     await page.evaluate(() => {
